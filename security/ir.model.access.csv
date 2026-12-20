@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_reap_log,Read security history,model_reap_hr_security_log,group_controller,1,0,0,0
+access_reap_end,Read end requests,model_reap_hr_end_request,group_editor,1,0,0,0
+access_reap_end_wizard,Request employee end,model_reap_hr_end_wizard,group_editor,1,1,1,1
+access_reap_refuse,Refuse department expenses,hr_expense.model_hr_expense_refuse_wizard,base.group_user,1,1,1,0

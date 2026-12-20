@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_end_wizard" model="ir.ui.view">
+        <field name="name">reap.hr.end.wizard.form</field>
+        <field name="model">reap.hr.end.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Employee End">
+                <group>
+                    <field name="employee_id" readonly="1" force_save="1"/>
+                    <field name="reason"/><field name="end_date"/><field name="detail" string="Reason"/>
+                </group>
+                <div role="alert" class="alert alert-danger" invisible="reason != 'delete'">Approval permanently deletes this employee.</div>
+                <footer>
+                    <button name="action_submit" string="Continue" type="object" class="btn-primary"/>
+                    <button special="cancel" string="Cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="view_end_list" model="ir.ui.view">
+        <field name="name">reap.hr.end.request.list</field>
+        <field name="model">reap.hr.end.request</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="employee_name"/><field name="company_id"/><field name="department_name"/>
+                <field name="reason"/><field name="requested_by"/><field name="create_date"/>
+                <field name="reviewed_by"/><field name="reviewed_on"/><field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_end_form" model="ir.ui.view">
+        <field name="name">reap.hr.end.request.form</field>
+        <field name="model">reap.hr.end.request</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_approve" string="Approve" type="object" class="btn-primary"
+                            invisible="state != 'pending'" groups="reap_hr_security.group_controller"/>
+                    <button name="action_reject" string="Reject" type="object"
+                            invisible="state != 'pending'" groups="reap_hr_security.group_controller"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="employee_name"/><field name="employee_ref"/><field name="company_id"/>
+                            <field name="department_name"/><field name="reason"/><field name="end_date"/>
+                        </group>
+                        <group>
+                            <field name="requested_by"/><field name="create_date"/>
+                            <field name="reviewed_by"/><field name="reviewed_on"/>
+                        </group>
+                    </group>
+                    <group><field name="detail"/><field name="rejection" invisible="state != 'rejected'"/></group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="view_users_form_hr_company_access" model="ir.ui.view">
+        <field name="name">res.users.form.hr.company.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='access_rights']" position="inside">
+                <group string="HR Accounting Companies" groups="reap_hr_security.group_controller"
+                       invisible="share or not id">
+                    <field name="reap_payroll_company_ids" widget="many2many_tags"
+                           domain="[('id', 'in', company_ids)]" options="{'no_create': True, 'no_open': True}"/>
+                    <field name="reap_petty_company_ids" widget="many2many_tags"
+                           domain="[('id', 'in', company_ids)]" options="{'no_create': True, 'no_open': True}"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_log" model="ir.ui.view">
+        <field name="name">reap.hr.security.log.list</field>
+        <field name="model">reap.hr.security.log</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="create_date"/><field name="actor_id"/><field name="company_id"/>
+                <field name="event"/><field name="detail"/>
+            </list>
+        </field>
+    </record>
+    <menuitem id="menu_root" name="HR Security" sequence="85" groups="reap_hr_security.group_editor"/>
+    <record id="action_end" model="ir.actions.act_window">
+        <field name="name">Employee End Requests</field>
+        <field name="res_model">reap.hr.end.request</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_end" name="Employee End Requests" parent="menu_root" sequence="1"
+              action="action_end" groups="reap_hr_security.group_editor"/>
+    <record id="action_deleted" model="ir.actions.act_window">
+        <field name="name">Employee Deletion History</field>
+        <field name="res_model">reap.hr.end.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('state','=','approved'), ('reason','=','delete')]</field>
+    </record>
+    <menuitem id="menu_deleted" name="Employee Deletion History" parent="menu_root" sequence="2"
+              action="action_deleted" groups="reap_hr_security.group_controller"/>
+    <record id="action_log" model="ir.actions.act_window">
+        <field name="name">Security Audit</field>
+        <field name="res_model">reap.hr.security.log</field>
+        <field name="view_mode">list</field>
+    </record>
+    <menuitem id="menu_log" name="Security Audit" parent="menu_root" sequence="4"
+              action="action_log" groups="reap_hr_security.group_controller"/>
+</odoo>

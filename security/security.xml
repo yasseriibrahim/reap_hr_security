@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <!-- The dynamic read restriction in ir.rule intersects these group grants.
+         Keep the original approval, payment, create and delete rules intact. -->
+    <record id="loan_request_company_read" model="ir.rule">
+        <field name="name">Loans and advances: company read subject to requester or reviewer scope</field>
+        <field name="model_id" ref="reap_service_19.model_hr_loan_request"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="loan_installment_company_read" model="ir.rule">
+        <field name="name">Loan installments: company read subject to requester or reviewer scope</field>
+        <field name="model_id" ref="reap_service_19.model_hr_loan_installment"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="reap_service_19.group_hr_manager" model="res.groups">
+        <field name="name">HR Manager</field>
+        <field name="implied_ids" eval="[Command.unlink(ref('hr_payroll.group_hr_payroll_manager'))]"/>
+        <field name="comment">HR, Time Off and Attendance management with final Time Off approval. Payroll access is separate.</field>
+    </record>
+    <record id="privilege_hr_security" model="res.groups.privilege">
+        <field name="name">HR Security</field>
+        <field name="category_id" ref="base.module_category_human_resources"/>
+    </record>
+    <record id="privilege_static_employee_data_admin" model="res.groups.privilege">
+        <field name="name">Employee Data</field>
+        <field name="category_id" ref="base.module_category_human_resources"/>
+    </record>
+    <record id="group_static_employee_data_admin" model="res.groups">
+        <field name="name">Static Employee Data Admin</field>
+        <field name="privilege_id" ref="privilege_static_employee_data_admin"/>
+        <field name="implied_ids" eval="[Command.link(ref('hr.group_hr_user'))]"/>
+        <field name="comment">View and edit existing employees' nonfinancial information in allowed companies.</field>
+    </record>
+    <record id="group_editor" model="res.groups">
+        <field name="name">Employee Editor</field>
+        <field name="privilege_id" ref="privilege_hr_security"/>
+        <field name="implied_ids" eval="[Command.link(ref('hr.group_hr_user'))]"/>
+    </record>
+    <record id="group_controller" model="res.groups">
+        <field name="name">HR Security Controller</field>
+        <field name="privilege_id" ref="privilege_hr_security"/>
+        <field name="implied_ids" eval="[Command.link(ref('group_editor')),Command.link(ref('hr_payroll.group_hr_payroll_manager'))]"/>
+    </record>
+    <record id="privilege_payroll_accountant" model="res.groups.privilege">
+        <field name="name">Payroll Accounting</field>
+        <field name="category_id" ref="base.module_category_human_resources"/>
+    </record>
+    <record id="group_payroll_accountant" model="res.groups">
+        <field name="name">Payroll Accountant</field>
+        <field name="privilege_id" ref="privilege_payroll_accountant"/>
+        <field name="comment">Access protected payroll entries in delegated companies. Accounting permissions are granted separately.</field>
+    </record>
+    <record id="privilege_petty_cash" model="res.groups.privilege">
+        <field name="name">Petty Cash</field>
+        <field name="category_id" ref="base.module_category_human_resources"/>
+    </record>
+    <record id="group_petty_cash" model="res.groups">
+        <field name="name">Petty Cash Accountant (Expenses)</field>
+        <field name="privilege_id" ref="privilege_petty_cash"/>
+    </record>
+    <record id="rule_expense_department" model="ir.rule">
+        <field name="name">Expenses of department employees and designated reviewers</field>
+        <field name="model_id" ref="hr_expense.model_hr_expense"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">['|', ('employee_id.department_id.manager_id.user_id', '=', user.id), ('manager_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_expense_reviewers" model="ir.rule">
+        <field name="name">HR and accounting expense review</field>
+        <field name="model_id" ref="hr_expense.model_hr_expense"/>
+        <field name="groups" eval="[Command.set([ref('hr.group_hr_manager'), ref('account.group_account_user'), ref('group_petty_cash')])]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="hr_work_entry_enterprise.menu_hr_payroll_root" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.set([ref('group_controller')])]"/>
+    </record>
+    <record id="reap_service_19.action_report_employee_contract" model="ir.actions.report">
+        <field name="binding_model_id" eval="False"/>
+        <field name="group_ids" eval="[Command.set([ref('group_controller')])]"/>
+    </record>
+    <record id="reap_service_19.action_server_employee_contract_word" model="ir.actions.server">
+        <field name="group_ids" eval="[Command.set([ref('group_controller')])]"/>
+    </record>
+    <record id="action_verified_contract" model="ir.actions.server">
+        <field name="name">Employee Contract</field>
+        <field name="model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_type">report</field>
+        <field name="group_ids" eval="[Command.set([ref('group_controller')])]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_reap_print('pdf')</field>
+    </record>
+    <data noupdate="1">
+        <record id="departure_termination" model="hr.departure.reason">
+            <field name="name">Termination</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="departure_expiry" model="hr.departure.reason">
+            <field name="name">Contract Expiry</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="departure_resignation" model="hr.departure.reason">
+            <field name="name">Resignation</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="departure_death" model="hr.departure.reason">
+            <field name="name">Death</field>
+            <field name="country_id" eval="False"/>
+        </record>
+    </data>
+</odoo>

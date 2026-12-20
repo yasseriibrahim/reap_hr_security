@@ -1,0 +1,180 @@
+import time
+from datetime import timedelta
+from odoo import api, fields, models, Command, SUPERUSER_ID
+from odoo.exceptions import AccessError, UserError
+from odoo.http import request
+
+from ..policy import (CONTROLLERS, EDITOR, LOCK_SECONDS, MAX_FAILURES, company_access,
+                      encode, matches, session_valid)
+
+PREFIX = 'reap_hr_security.'
+INTERNAL = object()
+
+
+def internal(env):
+    return env.context.get('_reap_capability') is INTERNAL
+
+
+def trusted(env):
+    return internal(env) or (env.su and env.uid == SUPERUSER_ID and (not request or not env.registry.ready))
+
+
+def profile(env):
+    return env['reap.hr.security.controller'].sudo().with_context(active_test=False).search([('user_id', '=', env.uid)], limit=1)
+
+
+def static_employee_admin(env):
+    # Existing designated editors and controllers retain their original policy.
+    return (env.registry.ready and env.user.has_group(PREFIX + 'group_static_employee_data_admin')
+            and not profile(env))
+
+
+def controller(env):
+    row = profile(env)
+    return row if row and row.is_controller else row.browse()
+
+
+def manages_department(env):
+    return bool(env['hr.department'].sudo().with_context(active_test=True).search_count(
+        [('manager_id.user_id', '=', env.uid)], limit=1,
+    ))
+
+
+def audit(env, event, detail='', company=None):
+    env['reap.hr.security.log'].sudo().create({
+        'actor_id': env.uid, 'event': event, 'detail': detail,
+        'company_id': (company or env.company).id,
+    })
+
+
+def unlocked(env, touch=True):
+    if not request or request.session.uid != env.uid:
+        return False
+    token = request.session.get('reap_hr_unlock')
+    now = time.time()
+    if not session_valid(token, env.uid, env.companies.ids, now):
+        request.session.pop('reap_hr_unlock', None)
+        return False
+    if touch:
+        request.session['reap_hr_unlock'] = dict(token, time=now)
+    return True
+
+
+def require_session(env):
+    if controller(env) and not trusted(env) and not unlocked(env):
+        raise AccessError('Unlock HR Security to continue.')
+
+
+def payroll_companies(env):
+    row = controller(env)
+    if not row or not unlocked(env):
+        return []
+    return company_access(row.company_ids.ids, env.companies.ids)
+
+
+def require_editor(env):
+    if trusted(env):
+        return
+    if not profile(env):
+        raise AccessError('Only designated employee editors may make this change.')
+    require_session(env)
+
+
+def challenge(operation, ids, label):
+    return {'type': 'ir.actions.client', 'tag': 'reap_hr_security.verify',
+            'params': {'operation': operation, 'ids': ids, 'label': label}}
+
+
+class Controller(models.Model):
+    _name = 'reap.hr.security.controller'
+    _description = 'Private HR identity binding'
+    _rec_name = 'user_id'
+
+    user_id = fields.Many2one('res.users', required=True, ondelete='restrict')
+    is_controller = fields.Boolean()
+    company_ids = fields.Many2many('res.company')
+    password_hash = fields.Char(copy=False, exportable=False)
+    failed_attempts = fields.Integer(copy=False)
+    locked_until = fields.Datetime(copy=False)
+    _unique_user = models.Constraint('UNIQUE(user_id)', 'This account is already enrolled.')
+
+    @api.model
+    def _verify(self, password, enroll=False, confirmation=None):
+        # Separate short transaction keeps failure counters even if the protected operation rolls back.
+        uid = self.env.uid
+        with self.env.registry.cursor() as cr:
+            env = api.Environment(cr, uid, {'allowed_company_ids': self.env.companies.ids})
+            row = controller(env)
+            if not row:
+                raise AccessError('No HR controller access.')
+            cr.execute('SELECT id FROM reap_hr_security_controller WHERE id=%s FOR UPDATE', [row.id])
+            now = fields.Datetime.now()
+            if row.locked_until and row.locked_until > now:
+                return 'Too many attempts. Try again after the 15-minute lock.'
+            if enroll:
+                if row.password_hash:
+                    return 'This account has already enrolled.'
+                try:
+                    digest = encode(password, confirmation)
+                except ValueError as error:
+                    return str(error)
+                row.write({'password_hash': digest})
+                audit(env, 'Security password enrolled')
+            elif not row.password_hash:
+                return 'Complete enrollment first.'
+            elif not matches(row.password_hash, password):
+                failures = row.failed_attempts + 1
+                locked = failures >= MAX_FAILURES
+                row.write({'failed_attempts': 0 if locked else failures,
+                           'locked_until': now + timedelta(seconds=LOCK_SECONDS) if locked else False})
+                audit(env, 'Verification locked' if locked else 'Verification failed')
+                return 'Verification failed. Locked for 15 minutes.' if locked else 'Incorrect security password.'
+            else:
+                audit(env, 'Verification successful')
+            row.write({'failed_attempts': 0, 'locked_until': False})
+        request.session['reap_hr_unlock'] = {
+            'uid': uid, 'companies': self.env.companies.ids, 'time': time.time(),
+        }
+        return False
+
+
+class SecurityLog(models.Model):
+    _name = 'reap.hr.security.log'
+    _description = 'HR Security Audit'
+    _order = 'id desc'
+    _rec_name = 'event'
+
+    actor_id = fields.Many2one('res.users', required=True, ondelete='restrict')
+    company_id = fields.Many2one('res.company', required=True, ondelete='restrict')
+    event = fields.Char(required=True)
+    detail = fields.Text()
+
+
+def bind_accounts(env, accounts):
+    users = env['res.users'].sudo()
+    companies = env['res.company'].sudo()
+    bindings = env['reap.hr.security.controller'].sudo()
+    for login, names in accounts.items():
+        user = users.search([('login', '=ilike', login), ('share', '=', False)])
+        if len(user) != 1:
+            raise UserError('Expected exactly one active internal account for %s.' % login)
+        scope = companies.browse()
+        for name in names:
+            company = companies.search([('name', '=ilike', name)])
+            if len(company) != 1 or company not in user.company_ids:
+                raise UserError('Check the company name and allowed companies for %s / %s.' % (login, name))
+            scope |= company
+        binding = bindings.search([('user_id', '=', user.id)])
+        values = {'is_controller': bool(names), 'company_ids': [Command.set(scope.ids)]}
+        if binding:
+            binding.write(values)
+        else:
+            bindings.create(dict(values, user_id=user.id))
+        group = env.ref(PREFIX + ('group_controller' if names else 'group_editor'))
+        user.with_context(_reap_capability=INTERNAL).write({'group_ids': [Command.link(group.id)]})
+
+
+def setup_security(env):
+    bind_accounts(env, {**CONTROLLERS, EDITOR: ()})
+    env['account.move']._reap_classify_existing()
+    audit(env, 'HR Security installed')

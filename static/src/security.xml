@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="reap_hr_security.Verify">
+        <Dialog title="props.operation === 'enroll' ? 'Welcome to REAP HR Security' : 'HR Security Verification'" size="'md'">
+            <form t-on-submit.prevent="submit" autocomplete="off">
+                <p class="fw-bold" style="white-space: pre-line" t-esc="props.label"/>
+                <p t-if="props.operation === 'enroll'">Create your personal security password. Use at least eight characters. This password is separate from your Odoo login.</p>
+                <label for="reap_verify">Security password</label>
+                <input type="password" id="reap_verify" class="form-control mb-3" t-ref="secret" minlength="8" required="required" autocomplete="off"/>
+                <t t-if="props.operation === 'enroll'">
+                    <label for="reap_repeat">Confirm password</label>
+                    <input id="reap_repeat" type="password" class="form-control mb-3" t-ref="confirmation" minlength="8" required="required" autocomplete="off"/>
+                    <label class="text-danger"><input type="checkbox" required="required" t-ref="accepted"/> I understand that there is no reset or recovery. Forgetting this password permanently locks my protected access.</label>
+                </t>
+                <t t-if="props.operation === 'reject'">
+                    <label for="reap_reject">Reason for rejection</label>
+                    <textarea id="reap_reject" class="form-control" required="required" t-ref="rejection"/>
+                </t>
+                <t t-if="props.operation === 'groups'">
+                    <label for="reap_group_reason">Reason for access change</label>
+                    <textarea id="reap_group_reason" class="form-control" required="required" t-ref="rejection"/>
+                </t>
+                <p class="text-danger mt-2" role="alert" t-esc="state.error"/>
+                <button type="submit" class="btn btn-primary" t-att-disabled="state.busy">
+                    <t t-if="props.operation === 'enroll'">Activate Security</t>
+                    <t t-else="">Verify and Continue</t>
+                </button>
+            </form>
+            <t t-set-slot="footer">
+                <button class="btn btn-secondary" t-on-click="cancel" t-att-disabled="state.busy">
+                    <t t-if="props.operation === 'enroll'">Sign out</t>
+                    <t t-else="">Cancel</t>
+                </button>
+            </t>
+        </Dialog>
+    </t>
+</templates>
