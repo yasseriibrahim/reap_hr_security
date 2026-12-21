@@ -17,10 +17,7 @@ ROLES = {
 }
 GLOBAL_HR_ROLES = ('hr', 'standard_hr', 'static_employee')
 SCOPES = {'payroll': 'reap_payroll_company_ids', 'petty': 'reap_petty_company_ids'}
-PROTECTED = [role[1] for role in ROLES.values()] + [
-    PREFIX + 'group_controller', PREFIX + 'group_editor',
-    'hr_payroll.group_hr_payroll_manager', 'hr_payroll.group_hr_payroll_user',
-]
+PROTECTED = tuple(xid for _, xid in ROLES.values())
 
 
 def memberships(env):
