@@ -6,13 +6,13 @@ The Odoo Python environment needs argon2-cffi 23.1 or newer.
 ## Installation assumptions
 
 The post-install hook resolves active internal logins and companies by exact,
-case-insensitive name. It stops on a missing or ambiguous match. Users must
-already have the listed companies among their allowed companies.
+case-insensitive name. It stops on a missing or ambiguous match. Controllers
+with a fixed scope must already have the named companies in Allowed Companies.
 
 | Account | Employee role | Payroll scope |
 | --- | --- | --- |
 | d.khalil@reapholding.com | Controller | Reap Solutions and Reap Services |
-| ahmedsaad@diwan.com | Controller | Reap Solutions and Reap Services |
+| ahmedsaad@diwan.com | Controller | All active companies |
 | Omar.kamally@reapholding.com | Controller | Reap Solutions |
 | Doha.salah@reapsolutions.com | Editor | None |
 
@@ -20,8 +20,9 @@ Review these mappings in policy.py before installation. Subsequent checks use
 the stored user and company IDs. The module leaves existing Odoo login
 passwords unchanged.
 
-Upgrading to 19.0.1.1.0 adds Ahmed's controller binding without changing
-the other accounts or resetting any enrolled password.
+Upgrading to 19.0.1.2.0 adds all active companies to Ahmed's allowed companies
+and HR controller scope. Newly created and reactivated companies are added
+automatically. His default company and security password stay unchanged.
 
 ## Verification
 

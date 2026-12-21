@@ -8,9 +8,11 @@ MAX_FAILURES = 5
 LOCK_SECONDS = 900
 
 FULL_SCOPE = ('Reap Solutions', 'Reap Services')
+ALL_COMPANIES = '*'
+AHMED_LOGIN = 'ahmedsaad@diwan.com'
 CONTROLLERS = {
     'd.khalil@reapholding.com': FULL_SCOPE,
-    'ahmedsaad@diwan.com': FULL_SCOPE,
+    AHMED_LOGIN: ALL_COMPANIES,
     'omar.kamally@reapholding.com': ('Reap Solutions',),
 }
 EDITOR = 'doha.salah@reapsolutions.com'

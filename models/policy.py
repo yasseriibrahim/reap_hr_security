@@ -4,7 +4,7 @@ from odoo import api, fields, models, Command, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError
 from odoo.http import request
 
-from ..policy import (CONTROLLERS, EDITOR, LOCK_SECONDS, MAX_FAILURES, company_access,
+from ..policy import (ALL_COMPANIES, CONTROLLERS, EDITOR, LOCK_SECONDS, MAX_FAILURES, company_access,
                       encode, matches, session_valid)
 
 PREFIX = 'reap_hr_security.'
@@ -92,11 +92,22 @@ class Controller(models.Model):
 
     user_id = fields.Many2one('res.users', required=True, ondelete='restrict')
     is_controller = fields.Boolean()
+    all_companies = fields.Boolean(default=False, copy=False)
     company_ids = fields.Many2many('res.company')
     password_hash = fields.Char(copy=False, exportable=False)
     failed_attempts = fields.Integer(copy=False)
     locked_until = fields.Datetime(copy=False)
     _unique_user = models.Constraint('UNIQUE(user_id)', 'This account is already enrolled.')
+
+    def _include_companies(self, companies):
+        for binding in self.sudo().filtered(lambda row: row.is_controller and row.all_companies):
+            user = binding.user_id
+            missing = companies.sudo() - user.company_ids
+            if missing:
+                user.with_context(_reap_capability=INTERNAL).write({
+                    'company_ids': [Command.link(cid) for cid in missing.ids],
+                })
+            binding.write({'company_ids': [Command.link(cid) for cid in companies.ids]})
 
     @api.model
     def _verify(self, password, enroll=False, confirmation=None):
@@ -138,6 +149,29 @@ class Controller(models.Model):
         return False
 
 
+class Company(models.Model):
+    _inherit = 'res.company'
+
+    def _sync_hr_controller_companies(self):
+        companies = self.filtered('active')
+        if companies:
+            self.env['reap.hr.security.controller'].sudo().search([
+                ('is_controller', '=', True), ('all_companies', '=', True),
+            ])._include_companies(companies)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        companies = super().create(vals_list)
+        companies._sync_hr_controller_companies()
+        return companies
+
+    def write(self, vals):
+        result = super().write(vals)
+        if vals.get('active'):
+            self._sync_hr_controller_companies()
+        return result
+
+
 class SecurityLog(models.Model):
     _name = 'reap.hr.security.log'
     _description = 'HR Security Audit'
@@ -159,17 +193,20 @@ def bind_accounts(env, accounts):
         if len(user) != 1:
             raise UserError('Expected exactly one active internal account for %s.' % login)
         scope = companies.browse()
-        for name in names:
+        for name in (() if names == ALL_COMPANIES else names):
             company = companies.search([('name', '=ilike', name)])
             if len(company) != 1 or company not in user.company_ids:
                 raise UserError('Check the company name and allowed companies for %s / %s.' % (login, name))
             scope |= company
         binding = bindings.search([('user_id', '=', user.id)])
-        values = {'is_controller': bool(names), 'company_ids': [Command.set(scope.ids)]}
+        values = {'is_controller': bool(names), 'all_companies': names == ALL_COMPANIES,
+                  'company_ids': [Command.set(scope.ids)]}
         if binding:
             binding.write(values)
         else:
-            bindings.create(dict(values, user_id=user.id))
+            binding = bindings.create(dict(values, user_id=user.id))
+        if names == ALL_COMPANIES:
+            binding._include_companies(companies.search([('active', '=', True)]))
         group = env.ref(PREFIX + ('group_controller' if names else 'group_editor'))
         user.with_context(_reap_capability=INTERNAL).write({'group_ids': [Command.link(group.id)]})
 
