@@ -71,4 +71,48 @@
             </xpath>
         </field>
     </record>
+
+    <record id="view_manager_directory_personal" model="ir.ui.view">
+        <field name="name">hr.employee.public.manager.personal</field>
+        <field name="model">hr.employee.public</field>
+        <field name="inherit_id" ref="hr.hr_employee_public_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='work_information']" position="after">
+                <page name="reap_manager_personal" string="Personal Information">
+                    <group>
+                        <group string="Private Contact">
+                            <field name="reap_private_phone"/>
+                            <field name="reap_private_email"/>
+                            <field name="reap_address"/>
+                        </group>
+                        <group string="Personal Information">
+                            <field name="reap_legal_name"/>
+                            <field name="reap_birthday"/>
+                            <field name="reap_place_of_birth"/>
+                            <field name="reap_country_of_birth"/>
+                            <field name="reap_sex"/>
+                            <field name="reap_country_id"/>
+                            <field name="reap_identification_id"/>
+                            <field name="reap_passport_id"/>
+                        </group>
+                        <group string="Family">
+                            <field name="reap_marital"/>
+                            <field name="reap_spouse_complete_name"/>
+                            <field name="reap_spouse_birthdate"/>
+                            <field name="reap_children"/>
+                        </group>
+                        <group string="Emergency Contact">
+                            <field name="reap_emergency_contact"/>
+                            <field name="reap_emergency_phone"/>
+                        </group>
+                        <group string="Education">
+                            <field name="reap_certificate"/>
+                            <field name="reap_study_field"/>
+                            <field name="reap_study_school"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
 </odoo>

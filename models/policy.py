@@ -36,10 +36,16 @@ def controller(env):
     return row if row and row.is_controller else row.browse()
 
 
-def manages_department(env):
-    return bool(env['hr.department'].sudo().with_context(active_test=True).search_count(
-        [('manager_id.user_id', '=', env.uid)], limit=1,
-    ))
+def managed_departments(env):
+    return env['hr.department'].sudo().with_context(active_test=True).search([
+        ('manager_id.user_id', '=', env.uid),
+        ('company_id', 'in', env.companies.ids + [False]),
+    ])
+
+
+def department_reader(env):
+    return (env.registry.ready and not profile(env) and not static_employee_admin(env)
+            and env.user.has_group('base.group_user') and bool(managed_departments(env)))
 
 
 def audit(env, event, detail='', company=None):

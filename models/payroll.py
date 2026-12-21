@@ -1,7 +1,7 @@
 from odoo import api, fields, models
 from odoo.fields import Domain
 from odoo.exceptions import AccessError
-from .policy import (audit, controller, internal, manages_department, payroll_companies, profile,
+from .policy import (audit, controller, internal, department_reader, managed_departments, payroll_companies, profile,
                      require_session, static_employee_admin)
 from .roles import granted_companies
 from .expenses import expense_review
@@ -35,7 +35,8 @@ class Menu(models.Model):
             keep.add(self.env.ref('reap_service_19.' + xmlid).id)
         if static_employee_admin(self.env):
             keep.add(self.env.ref('hr.menu_hr_employee_payroll').id)
-        elif manages_department(self.env):
+        elif department_reader(self.env):
+            keep.add(self.env.ref('hr.menu_hr_department_kanban').id)
             keep.add(self.env.ref('hr.menu_hr_employee').id)
         hidden = set(menus.search([('id', 'child_of', root.id)]).ids) - keep
         return visible.difference(hidden)
@@ -46,9 +47,10 @@ class Menu(models.Model):
             departments = self.env.ref('hr.menu_hr_department_kanban').id
             blocked = [menu for menu in blocked if menu != departments]
         # HR officers normally get the private app instead of the public directory.
-        if self.env.registry.ready and not profile(self.env) and manages_department(self.env):
-            directory = self.env.ref('hr.menu_hr_employee').id
-            return [menu for menu in blocked if menu != directory]
+        if department_reader(self.env):
+            allowed = {self.env.ref(xmlid).id for xmlid in
+                       ('hr.menu_hr_employee', 'hr.menu_hr_department_kanban')}
+            return [menu for menu in blocked if menu not in allowed]
         return blocked
 
 
@@ -94,8 +96,20 @@ class Rules(models.Model):
                            | Domain('company_id', 'in', self._loan_review_companies()))
         if model_name in ('hr.employee', 'hr.employee.public', 'hr.version', 'hr.department') and static_employee_admin(env):
             return base & Domain('company_id', 'in', env.companies.ids + [False])
-        if model_name == 'hr.employee.public' and not profile(env) and manages_department(env):
-            return base & Domain('department_id.manager_id.user_id', '=', env.uid)
+        if model_name in ('hr.department', 'hr.employee.public', 'hr.employee', 'hr.version') and not profile(env):
+            roots = managed_departments(env)
+            scope = base & Domain('company_id', 'in', env.companies.ids + [False])
+            if model_name == 'hr.department':
+                return scope & Domain('id', 'child_of', roots.ids) if roots else Domain.FALSE
+            if roots:
+                # Always use the current assignment, even when viewing an older version.
+                subtree = Domain('department_id', 'child_of', roots.ids)
+                if model_name == 'hr.employee.public':
+                    return scope & subtree
+                current = Domain('current_version_id', 'any!', subtree)
+                if model_name == 'hr.employee':
+                    return scope & current
+                return scope & subtree & Domain('employee_id', 'any!', current)
         if model_name.startswith(PAYROLL):
             allowed = payroll_companies(env)
             if not allowed:
@@ -111,9 +125,6 @@ class Rules(models.Model):
             if controller(env):
                 allowed = list(set(allowed) & set(payroll_companies(env)))
             return base & (Domain(ACCOUNT[model_name], '=', False) | Domain('company_id', 'in', allowed))
-        if model_name == 'hr.department' and not profile(env):
-            managed = env['hr.department'].sudo().search([('manager_id.user_id', '=', env.uid)])
-            return base & Domain('id', 'child_of', managed.ids)
         if model_name == 'hr.expense':
             if expense_review(env):
                 return base

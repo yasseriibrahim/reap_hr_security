@@ -5,14 +5,14 @@ from odoo.exceptions import AccessError, UserError
 from odoo.http import request, content_disposition
 from odoo.addons.web.controllers.dataset import DataSet
 from odoo.addons.reap_service_19.controllers.employee_contract_word import EmployeeContractWord
-from .models.policy import INTERNAL, audit, controller, unlocked, static_employee_admin
+from .models.policy import INTERNAL, audit, controller, unlocked, department_reader, static_employee_admin
 from .models.payroll import PAYROLL
 
 
 class EmployeeContractAccess(EmployeeContractWord):
     @http.route()
     def employee_contract_word(self, ids='', **kwargs):
-        if static_employee_admin(request.env):
+        if static_employee_admin(request.env) or department_reader(request.env):
             raise AccessError('Contract printing is restricted.')
         return super().employee_contract_word(ids=ids, **kwargs)
 

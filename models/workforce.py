@@ -1,7 +1,9 @@
+from contextvars import ContextVar
+
 from lxml import etree
-from odoo import api, fields, models, Command
+from odoo import api, fields, models, Command, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError
-from .policy import (PREFIX, audit, challenge, controller, internal, manages_department, payroll_companies,
+from .policy import (PREFIX, audit, challenge, controller, internal, department_reader, payroll_companies,
                      profile, require_editor, require_session, static_employee_admin, trusted)
 
 SENSITIVE = {'wage', 'hourly_wage', 'contract_wage', 'monthly_wage', 'salary_attachment_ids',
@@ -48,6 +50,8 @@ def readonly_view(result, view_type, editable):
         if not editable:
             arch.set('create', '0')
             arch.set('edit', '0')
+            arch.set('duplicate', '0')
+            arch.set('import', '0')
         if not editable or result.get('model') == 'hr.employee':
             arch.set('delete', '0')
         return dict(result, arch=etree.tostring(arch, encoding='unicode'))
@@ -77,13 +81,15 @@ class EmployeeProfileAccess:
     __slots__ = ()
 
     def _has_field_access(self, field, operation):
-        if not self.env.su and financial_field(field.name, field) and static_employee_admin(self.env):
+        if not self.env.su and financial_field(field.name, field) and self._restricted_finances():
             return False
         return super()._has_field_access(field, operation)
 
     def _department_directory(self):
-        return (self._name == 'hr.employee.public' and not static_employee_admin(self.env)
-                and not profile(self.env) and manages_department(self.env))
+        return department_reader(self.env)
+
+    def _restricted_finances(self):
+        return not self.env.su and (static_employee_admin(self.env) or self._department_directory())
 
     def _check_employee_profile(self, names=None):
         if self.env.su or not self.env.registry.ready or trusted(self.env):
@@ -98,11 +104,10 @@ class EmployeeProfileAccess:
 
     @api.model
     def get_view(self, view_id=None, view_type='form', **options):
-        if not self.env.su and self._department_directory():
-            result = super().get_view(view_id, view_type, **options)
-            return readonly_view(result, view_type, False)
         if (view_type in ('list', 'search') and not self.env.su and not profile(self.env)
-                and not static_employee_admin(self.env)):
+                and not static_employee_admin(self.env)
+                and (not self._department_directory()
+                     or (self._name == 'hr.employee' and not self.browse().has_access('read')))):
             # Search More dialogs need a list and a search view.
             arch = ('<search><field name="display_name"/></search>' if view_type == 'search'
                     else '<list create="0" edit="0" delete="0" import="0" export_xlsx="0">'
@@ -110,17 +115,38 @@ class EmployeeProfileAccess:
             return {'arch': arch, 'model': self._name, 'id': False,
                     'models': {self._name: ('id', 'display_name')}}
         self._check_employee_profile()
-        return super().get_view(view_id, view_type, **options)
+        result = super().get_view(view_id, view_type, **options)
+        if (self._restricted_finances() and (self._name == 'hr.employee' or self._department_directory())
+                and view_type in ('form', 'list', 'kanban', 'search')):
+            arch = etree.fromstring(result['arch'])
+            if view_type != 'search':
+                arch.attrib.update({'create': '0', 'delete': '0', 'duplicate': '0', 'import': '0',
+                                    'edit': '1' if static_employee_admin(self.env) else '0'})
+            for node in arch.xpath(
+                    "//page[@name='payroll_information' or @name='salary_attachment' or "
+                    "@name='salary_adjustment' or @name='contract_content'] | "
+                    "//group[@name='loan_settings'] | //button[@name='action_reap_end'] | "
+                    "//button[@name='action_open_allocation_wizard'] | "
+                    "//div[contains(@invisible, 'bank_account')]"):
+                node.getparent().remove(node)
+            for node in arch.xpath('//field[@name] | //label[@for] | //button[@name] | //filter[@name]'):
+                name = node.get('name') or node.get('for') or ''
+                if financial_field(name, self._fields.get(name)):
+                    node.getparent().remove(node)
+                elif node.tag == 'field' and name in LOCKED_LINKS:
+                    node.set('readonly', '1')
+            return dict(result, arch=etree.tostring(arch, encoding='unicode'))
+        return result
 
     def _read_format(self, fnames, load='_classic_read'):
         self._check_employee_profile(fnames)
-        if not self.env.su and static_employee_admin(self.env) and any(
+        if self._restricted_finances() and any(
                 financial_field(name, self._fields.get(name)) for name in fnames):
             raise AccessError('Employee financial details are restricted.')
         return super()._read_format(fnames, load)
 
     def _export_rows(self, fields, *, _is_toplevel_call=True):
-        if not self.env.su and static_employee_admin(self.env) and any(
+        if self._restricted_finances() and any(
                 financial_field(name, self._fields.get(name)) for path in fields for name in path):
             raise AccessError('Employee financial details cannot be exported.')
         if _is_toplevel_call or any(path not in (['id'], ['name'], ['display_name']) for path in fields):
@@ -141,13 +167,82 @@ class EmployeeProfileAccess:
 class PublicEmployee(EmployeeProfileAccess, models.Model):
     _inherit = 'hr.employee.public'
 
+    reap_private_phone = fields.Char('Phone', compute='_compute_manager_personal')
+    reap_private_email = fields.Char('Email', compute='_compute_manager_personal')
+    reap_address = fields.Char('Home Address', compute='_compute_manager_personal')
+    reap_legal_name = fields.Char('Legal Name', compute='_compute_manager_personal')
+    reap_birthday = fields.Date('Date of Birth', compute='_compute_manager_personal')
+    reap_place_of_birth = fields.Char('Place of Birth', compute='_compute_manager_personal')
+    reap_country_of_birth = fields.Char('Country of Birth', compute='_compute_manager_personal')
+    reap_sex = fields.Char('Gender', compute='_compute_manager_personal')
+    reap_country_id = fields.Char('Nationality', compute='_compute_manager_personal')
+    reap_identification_id = fields.Char('Identification No.', compute='_compute_manager_personal')
+    reap_passport_id = fields.Char('Passport No.', compute='_compute_manager_personal')
+    reap_marital = fields.Char('Marital Status', compute='_compute_manager_personal')
+    reap_spouse_complete_name = fields.Char('Spouse Name', compute='_compute_manager_personal')
+    reap_spouse_birthdate = fields.Date('Spouse Birthdate', compute='_compute_manager_personal')
+    reap_children = fields.Integer('Dependent Children', compute='_compute_manager_personal')
+    reap_emergency_contact = fields.Char('Contact', compute='_compute_manager_personal')
+    reap_emergency_phone = fields.Char('Phone', compute='_compute_manager_personal')
+    reap_certificate = fields.Char('Certificate Level', compute='_compute_manager_personal')
+    reap_study_field = fields.Char('Field of Study', compute='_compute_manager_personal')
+    reap_study_school = fields.Char('School', compute='_compute_manager_personal')
+
+    @api.depends_context('uid', 'company', 'lang')
+    def _compute_manager_personal(self):
+        # Check the public record rules before reading the fixed set of private fields.
+        if self.env.su or not self._department_directory():
+            for row in self:
+                for name, field in self._fields.items():
+                    if field.compute == '_compute_manager_personal':
+                        row[name] = False
+            return
+        self.check_access('read')
+        employees = self.env['hr.employee'].sudo().with_context({}, lang=self.env.lang).browse(self.ids)
+        for row, employee in zip(self, employees):
+            version = employee.current_version_id
+            row.reap_address = ', '.join(filter(None, (
+                version.private_street, version.private_street2, version.private_city,
+                version.private_state_id.name, version.private_zip, version.private_country_id.name,
+            )))
+            row.reap_private_phone = employee.private_phone
+            row.reap_private_email = employee.private_email
+            row.reap_legal_name = employee.legal_name
+            row.reap_birthday = employee.birthday
+            row.reap_place_of_birth = employee.place_of_birth
+            row.reap_country_of_birth = employee.country_of_birth.name
+            row.reap_sex = dict(version._fields['sex']._description_selection(self.env)).get(version.sex)
+            row.reap_country_id = version.country_id.name
+            row.reap_identification_id = version.identification_id
+            row.reap_passport_id = version.passport_id
+            row.reap_marital = dict(version._fields['marital']._description_selection(self.env)).get(version.marital)
+            row.reap_spouse_complete_name = version.spouse_complete_name
+            row.reap_spouse_birthdate = version.spouse_birthdate
+            row.reap_children = version.children
+            row.reap_emergency_contact = employee.emergency_contact
+            row.reap_emergency_phone = employee.emergency_phone
+            row.reap_certificate = dict(employee._fields['certificate']._description_selection(self.env)).get(employee.certificate)
+            row.reap_study_field = employee.study_field
+            row.reap_study_school = employee.study_school
+
+    @api.model
+    def get_view(self, view_id=None, view_type='form', **options):
+        result = super().get_view(view_id, view_type, **options)
+        if view_type == 'form' and not self._department_directory():
+            arch = etree.fromstring(result['arch'])
+            for page in arch.xpath("//page[@name='reap_manager_personal']"):
+                page.getparent().remove(page)
+            return dict(result, arch=etree.tostring(arch, encoding='unicode'))
+        return result
+
 
 class Employee(EmployeeProfileAccess, models.Model):
     _inherit = 'hr.employee'
 
     @api.model
     def get_views(self, views, options=None):
-        if not self.env.su and not profile(self.env) and not static_employee_admin(self.env):
+        if (not self.env.su and not profile(self.env) and not static_employee_admin(self.env)
+                and not (self._department_directory() and self.browse().has_access('read'))):
             # Avoid redirecting name-only searches to the public employee directory.
             result = {}
             for view_id, kind in views:
@@ -170,25 +265,7 @@ class Employee(EmployeeProfileAccess, models.Model):
     @api.model
     def get_view(self, view_id=None, view_type='form', **options):
         result = super().get_view(view_id, view_type, **options)
-        if static_employee_admin(self.env) and view_type in ('form', 'list', 'kanban', 'search'):
-            arch = etree.fromstring(result['arch'])
-            if view_type != 'search':
-                arch.attrib.update({'create': '0', 'edit': '1', 'delete': '0', 'duplicate': '0'})
-            for node in arch.xpath(
-                    "//page[@name='payroll_information' or @name='salary_attachment' or "
-                    "@name='salary_adjustment' or @name='contract_content'] | "
-                    "//group[@name='loan_settings'] | //button[@name='action_reap_end'] | "
-                    "//button[@name='action_open_allocation_wizard'] | "
-                    "//div[contains(@invisible, 'bank_account')]"):
-                node.getparent().remove(node)
-            for node in arch.xpath('//field[@name] | //label[@for] | //button[@name] | //filter[@name]'):
-                name = node.get('name') or node.get('for') or ''
-                if financial_field(name, self._fields.get(name)):
-                    node.getparent().remove(node)
-                elif node.tag == 'field' and name in LOCKED_LINKS:
-                    node.set('readonly', '1')
-            return dict(result, arch=etree.tostring(arch, encoding='unicode'))
-        return readonly_view(result, view_type, bool(profile(self.env)))
+        return readonly_view(result, view_type, bool(profile(self.env)) or static_employee_admin(self.env))
 
     def _read_format(self, fnames, load='_classic_read'):
         return protect_salary(self, fnames, super()._read_format(fnames, load))
@@ -237,12 +314,17 @@ class Employee(EmployeeProfileAccess, models.Model):
                 'context': {'default_employee_id': self.id}}
 
     def action_toggle_primary_bank_account_trust(self):
-        if static_employee_admin(self.env):
+        if self._restricted_finances():
             raise AccessError('Bank account changes are restricted.')
         return super().action_toggle_primary_bank_account_trust()
 
+    def action_open_payslips(self):
+        if self._restricted_finances():
+            raise AccessError('Employee payslips are restricted.')
+        return super().action_open_payslips()
+
     def action_view_employee_loans(self):
-        if static_employee_admin(self.env):
+        if self._restricted_finances():
             raise AccessError('Employee loan details are restricted.')
         return super().action_view_employee_loans()
 
@@ -256,8 +338,21 @@ class Employee(EmployeeProfileAccess, models.Model):
         return self.action_reap_print('word')
 
 
+_generation_scope = ContextVar('reap_hr_work_entry_generation', default=None)
+_GENERATION_FIELDS = frozenset({'last_generation_date', 'date_generated_from', 'date_generated_to'})
+
+
 class Version(EmployeeProfileAccess, models.Model):
     _inherit = 'hr.version'
+
+    def _generate_work_entries(self, date_start, date_stop, force=False):
+        # Odoo switches to the superuser here, including during payslip onchange.
+        # Keep this scope server-side so an RPC context cannot enable it.
+        token = _generation_scope.set((self.env.cr, frozenset(self.ids)))
+        try:
+            return super()._generate_work_entries(date_start, date_stop, force=force)
+        finally:
+            _generation_scope.reset(token)
 
     def _read_format(self, fnames, load='_classic_read'):
         return protect_salary(self, fnames, super()._read_format(fnames, load))
@@ -272,6 +367,11 @@ class Version(EmployeeProfileAccess, models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        scope = _generation_scope.get()
+        if (scope and self.env.su and self.env.uid == SUPERUSER_ID
+                and self.env.cr is scope[0] and scope[1].issuperset(self.ids)
+                and vals and _GENERATION_FIELDS.issuperset(vals)):
+            return super().write(vals)
         check_employee_edit(self, vals)
         if static_employee_admin(self.env):
             # Employee changes must not propagate into shared contract templates.
