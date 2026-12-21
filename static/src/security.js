@@ -103,16 +103,16 @@ if (session.reap_hr_controller) {
     patch(FormController.prototype, {
         async onWillSaveRecord(record, changes) {
             const result = await super.onWillSaveRecord(...arguments);
-            if (result === false || record.resModel !== "res.users" || !record.resId) {
+            if (result === false || record.resModel !== "res.users") {
                 return result;
             }
             const keys = ["group_ids", "reap_payroll_company_ids", "reap_petty_company_ids"];
-            if (!keys.some((key) => key in changes)) return result;
+            if (record.resId && !keys.some((key) => key in changes)) return result;
             const values = {};
-            for (const key of [...keys, "company_ids"]) {
+            for (const key of [...keys, "company_ids", "company_id", "login"]) {
                 if (key in changes) values[key] = changes[key];
             }
-            const ids = [record.resId];
+            const ids = record.resId ? [record.resId] : [];
             const label = await this.orm.call("res.users", "reap_group_preview", [ids, values], {
                 context: record.context,
             });

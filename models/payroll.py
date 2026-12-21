@@ -29,6 +29,8 @@ class Menu(models.Model):
             return visible
         root = self.env.ref('hr.menu_hr_root')
         keep = {root.id}
+        if self.env.user.has_group('reap_hr_security.group_department_admin'):
+            keep.add(self.env.ref('hr.menu_hr_department_kanban').id)
         for xmlid in ('menu_hr_loans_advances', 'menu_hr_loan_request', 'menu_hr_salary_advance'):
             keep.add(self.env.ref('reap_service_19.' + xmlid).id)
         if static_employee_admin(self.env):
@@ -40,6 +42,9 @@ class Menu(models.Model):
 
     def _load_menus_blacklist(self):
         blocked = super()._load_menus_blacklist()
+        if self.env.registry.ready and self.env.user.has_group('reap_hr_security.group_department_admin'):
+            departments = self.env.ref('hr.menu_hr_department_kanban').id
+            blocked = [menu for menu in blocked if menu != departments]
         # HR officers normally get the private app instead of the public directory.
         if self.env.registry.ready and not profile(self.env) and manages_department(self.env):
             directory = self.env.ref('hr.menu_hr_employee').id

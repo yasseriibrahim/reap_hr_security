@@ -4,18 +4,18 @@ from lxml import etree
 
 from odoo import api, fields, models, Command
 from odoo.http import request
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError
 
-from .policy import PREFIX, audit, controller, internal, require_session
+from .policy import PREFIX, audit, controller, internal
 
 ROLES = {
     'hr': ('HR Manager', 'reap_service_19.group_hr_manager'),
     'standard_hr': ('Standard HR Manager', 'hr.group_hr_manager'),
     'static_employee': ('Static Employee Data Admin', PREFIX + 'group_static_employee_data_admin'),
+    'department': ('Department Admin', PREFIX + 'group_department_admin'),
     'payroll': ('Payroll Accountant', PREFIX + 'group_payroll_accountant'),
     'petty': ('Petty Cash Accountant', PREFIX + 'group_petty_cash'),
 }
-GLOBAL_HR_ROLES = ('hr', 'standard_hr', 'static_employee')
 SCOPES = {'payroll': 'reap_payroll_company_ids', 'petty': 'reap_petty_company_ids'}
 PROTECTED = tuple(xid for _, xid in ROLES.values())
 
@@ -36,7 +36,7 @@ def memberships(env):
 
 def check_changes(env, before):
     if before is not None and memberships(env) != before:
-        raise AccessError('Change protected groups on the Access Rights tab of an existing user.')
+        raise AccessError('Verify protected group changes with the HR Security password in Users > Access Rights.')
 
 
 class Users(models.Model):
@@ -75,38 +75,14 @@ class Users(models.Model):
                 user[field] = grants.filtered(
                     lambda g: g.user_id.id == user.id and g.role == role).company_id
 
-    def _protected_user_roles(self):
-        """Compare only the users being saved, including inherited access."""
-        by_id = {self.env.ref(xid).id: key for key, (_, xid) in ROLES.items()}
-        result = {}
-        for user in self.sudo().with_context(active_test=False):
-            groups = user.group_ids
-            direct = {by_id[gid] for gid in groups.ids if gid in by_id}
-            effective = {by_id[gid] for gid in groups.all_implied_ids.ids if gid in by_id}
-            result[user.id] = (direct, effective)
-        return result
-
-    def _check_user_role_changes(self, before, authorized=()):
-        allowed = set(authorized)
-        inherited = allowed | ({'standard_hr'} if 'hr' in allowed else set())
-        for uid, (direct, effective) in self._protected_user_roles().items():
-            previous, previous_effective = before.get(uid, (set(), set()))
-            unexpected = ((direct ^ previous) - allowed) | ((effective ^ previous_effective) - inherited)
-            if unexpected:
-                names = ', '.join(ROLES[key][0] for key in sorted(unexpected))
-                raise AccessError(
-                    'This change affects protected access (%s), directly or through an inherited '
-                    'group. An HR Security controller must authorize it on an existing user.' % names)
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        if internal(self.env) or not self.env.registry.ready:
-            return super().create(vals_list)
-        if any(self._selected_ids([], vals[k]) for vals in vals_list for k in SCOPES.values() if vals.get(k)):
-            raise UserError('Save the user before assigning protected companies.')
-        users = super().create(vals_list)
-        users._check_user_role_changes({})
-        return users
+    def _role_state(self, groups):
+        direct = set(groups.ids)
+        effective = set(groups.all_implied_ids.ids)
+        state = {}
+        for role, (_, xid) in ROLES.items():
+            gid = self.env.ref(xid).id
+            state[role] = 'direct' if gid in direct else 'inherited' if gid in effective else 'off'
+        return state
 
     @staticmethod
     def _selected_ids(current, commands):
@@ -125,106 +101,109 @@ class Users(models.Model):
         return ids
 
     def _group_plan(self, vals):
-        self.ensure_one()
+        """Preview the same direct and implied access changes that Save will apply."""
         env = self.env
-        current = set(self.sudo().group_ids.ids)
-        selected = self._selected_ids(current, vals.get('group_ids', []))
+        groups = env['res.groups'].sudo()
+        current = self.sudo().group_ids if self else groups
+        if 'group_ids' in vals:
+            selected = groups.browse(sorted(self._selected_ids(current.ids, vals['group_ids'])))
+        elif self:
+            selected = current
+        else:
+            selected = self._default_groups()
+        before = self._role_state(current)
+        after = self._role_state(selected)
         changes = []
-        for role, (name, xid) in ROLES.items():
-            gid = env.ref(xid).id
+        for role, (name, _) in ROLES.items():
             field = SCOPES.get(role)
-            if gid not in (current ^ selected) and field not in vals:
+            if before[role] == after[role] and field not in vals:
                 continue
-            actor = controller(env)
-            if not actor or not self.active or self.share:
-                raise AccessError('Only an HR Security controller may change protected access for internal users.')
-            if 'company_ids' in vals:
-                raise UserError('Save company changes separately from protected roles.')
-            target = set(self.sudo().company_ids.ids)
-            allowed = set(actor.company_ids.ids) & set(env.companies.ids)
-            if role in GLOBAL_HR_ROLES and not target <= set(actor.company_ids.ids):
-                raise AccessError('This global role exceeds your company scope.')
-            previous = set(env['reap.hr.role.grant'].sudo().search([
-                ('user_id', '=', self.id), ('role', '=', role)]).company_id.ids)
-            if gid not in selected:
-                desired = set()
-            elif field and field in vals:
-                desired = self._selected_ids(previous, vals[field])
-            else:
-                desired = {env.company.id}
-            if field in vals and gid not in selected and gid not in current:
-                if self._selected_ids(previous, vals[field]):
-                    raise UserError('Select the corresponding accountant group first.')
-            if gid in selected and (not desired or not desired <= target):
-                raise UserError('Select companies available to the user for %s.' % name)
-            if not (desired ^ previous) <= allowed or env.company.id not in allowed:
-                raise AccessError('Enable the affected companies within your authorized scope first.')
-            if previous != desired or gid in (current ^ selected):
-                changes.append((role, previous, desired))
-        return changes
+            old = set(self.sudo()[field].ids) if self and field else set()
+            new = set()
+            if field and after[role] != 'off':
+                if field in vals:
+                    new = self._selected_ids(old, vals[field])
+                elif old:
+                    new = old
+                else:
+                    # Accounting access remains company-specific. Do not require the
+                    # controller and recipient to have the same selected companies.
+                    companies = self.sudo().company_ids.ids if self else [env.company.id]
+                    target = self._selected_ids(companies, vals.get('company_ids', []))
+                    default = vals.get('company_id') or (self.company_id.id if self else env.company.id)
+                    new = {env.company.id if env.company.id in target else default}
+            if old != new or before[role] != after[role]:
+                changes.append((role, before[role], after[role], old, new))
+        return changes, after
 
-    def _group_label(self, changes):
-        def names(ids):
-            return ', '.join('%s [%s]' % (c.name, c.id)
-                             for c in self.env['res.company'].sudo().browse(sorted(ids))) or 'None'
-        lines = ['%s [%s]' % (self.login, self.id)]
-        for role, old, new in changes:
-            scope = names(self.sudo().company_ids.ids) if role in GLOBAL_HR_ROLES else names(new)
-            lines.append('%s %s (%s)' % ('Grant' if new else 'Revoke', ROLES[role][0],
-                         scope if new else names(old)))
-            if old and new:
-                lines.append('Previously granted in %s' % names(old))
+    def _group_label(self, vals, changes):
+        login = vals.get('login') or (self.login if self else '')
+        lines = ['%s [%s]' % (login, self.id if self else 'new')]
+        for role, before, after, old, new in changes:
+            lines.append('%s: %s -> %s' % (ROLES[role][0], before, after))
+            if role in SCOPES:
+                lines.append('Company IDs: %s -> %s' % (sorted(old), sorted(new)))
         return '\n'.join(lines)
 
     def reap_group_preview(self, vals):
-        self.check_access('write')
-        changes = self._group_plan(vals)
-        return self._group_label(changes) if changes else False
+        self.check_access('write' if self else 'create')
+        changes, _ = self._group_plan(vals)
+        return self._group_label(vals, changes) if changes else False
 
-    def write(self, vals):
-        if internal(self.env) or not self.env.registry.ready:
-            return super().write(vals)
-        if 'company_ids' in vals:
-            grants = self.env['reap.hr.role.grant'].sudo().search([
-                ('user_id', 'in', self.ids), ('role', 'in', GLOBAL_HR_ROLES)])
-            for user in grants.user_id:
-                current = set(user.company_ids.ids)
-                if self._selected_ids(current, vals['company_ids']) - current:
-                    raise AccessError('Revoke the delegated HR role before adding a company.')
-        if not ({'group_ids', 'all_group_ids', *SCOPES.values()} & vals.keys()):
-            return super().write(vals)
-        self.check_access('write')
-        if len(self) != 1:
-            before = self._protected_user_roles()
-            result = super().write(vals)
-            self._check_user_role_changes(before)
-            return result
-        self.env.cr.execute('SELECT id FROM res_users WHERE id=%s FOR UPDATE', [self.id])
-        self.invalidate_recordset(['group_ids', 'company_ids'])
-        changes = self._group_plan(vals)
-        before = self._protected_user_roles()
+    def _verify_group_plan(self, vals):
+        changes, expected = self._group_plan(vals)
+        label = self._group_label(vals, changes) if changes else False
         if changes:
-            require_session(self.env)
-            label = self._group_label(changes)
             proof = request.session.pop('reap_group_change', {}) if request else {}
-            if (proof.get('uid') != self.env.uid or proof.get('user_id') != self.id or proof.get('label') != label
-                    or proof.get('companies') != self.env.companies.ids
-                    or proof.get('expires', 0) < time.time()):
-                raise AccessError('Verify this change on the user Access Rights tab.')
-        result = super().write({k: v for k, v in vals.items() if k not in SCOPES.values()})
-        self._check_user_role_changes(before, (role for role, _, _ in changes))
+            if (not controller(self.env) or proof.get('uid') != self.env.uid
+                    or proof.get('user_id') != (self.id if self else False)
+                    or proof.get('label') != label or proof.get('expires', 0) < time.time()):
+                raise AccessError('An HR Security controller must verify this change with their HR Security password.')
+        return changes, expected, label
+
+    def _finish_group_plan(self, plan):
+        changes, expected, label = plan
+        # A nested ORM operation cannot add another role under the same verification.
+        if self._role_state(self.sudo().group_ids) != expected:
+            raise AccessError('Protected access changed during the save. Review the groups and verify again.')
         if not changes:
-            return result
+            return
         grants = self.env['reap.hr.role.grant'].sudo()
-        for role, old, new in changes:
-            if not new and self.env.ref(ROLES[role][1]) in self.sudo().all_group_ids:
-                raise UserError('This role is inherited. Remove its parent group first.')
-            grants.search([('user_id', '=', self.id), ('role', '=', role),
-                           ('company_id', 'in', list(old - new))]).unlink()
+        for role, _, _, old, new in changes:
+            if role not in SCOPES:
+                continue
+            if old - new:
+                grants.search([('user_id', '=', self.id), ('role', '=', role),
+                               ('company_id', 'in', list(old - new))]).unlink()
             for cid in new - old:
                 grants.create({'user_id': self.id, 'company_id': cid, 'role': role})
         self.invalidate_recordset(list(SCOPES.values()))
-        audit(self.env, 'Protected group change', label + '\n' + proof['reason'])
+        audit(self.env, 'Protected group change', 'User #%s\n%s' % (self.id, label))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if internal(self.env) or not self.env.registry.ready:
+            return super().create(vals_list)
+        plans = [self.browse()._verify_group_plan(vals) for vals in vals_list]
+        users = super().create([{k: v for k, v in vals.items() if k not in SCOPES.values()}
+                                for vals in vals_list])
+        for user, plan in zip(users, plans):
+            user._finish_group_plan(plan)
+        return users
+
+    def write(self, vals):
+        if (internal(self.env) or not self.env.registry.ready
+                or not ({'group_ids', 'all_group_ids', *SCOPES.values()} & vals.keys())):
+            return super().write(vals)
+        self.check_access('write')
+        if self:
+            self.env.cr.execute('SELECT id FROM res_users WHERE id IN %s ORDER BY id FOR UPDATE',
+                                [tuple(self.ids)])
+            self.invalidate_recordset(['group_ids', *SCOPES.values()])
+        plans = [(user, user._verify_group_plan(vals)) for user in self]
+        result = super().write({k: v for k, v in vals.items() if k not in SCOPES.values()})
+        for user, plan in plans:
+            user._finish_group_plan(plan)
         return result
 
 

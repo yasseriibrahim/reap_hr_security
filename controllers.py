@@ -74,11 +74,11 @@ class Security(http.Controller):
         if operation in ('unlock', 'enroll'):
             return request.make_json_response({'ok': True})
         if operation == 'groups':
-            if len(record_ids) != 1 or not label or not rejection.strip():
-                return request.make_json_response({'error': 'Specify the user and a reason for the change.'})
+            if len(record_ids) > 1 or not label:
+                return request.make_json_response({'error': 'Select a user and access change.'})
             request.session['reap_group_change'] = {
-                'uid': request.env.uid, 'user_id': record_ids[0], 'companies': company_ids,
-                'label': label, 'reason': rejection.strip(), 'expires': time.time() + 60,
+                'uid': request.env.uid, 'user_id': record_ids[0] if record_ids else False,
+                'label': label, 'expires': time.time() + 60,
             }
             return request.make_json_response({'ok': True})
         # The capability is a server-only object and cannot be forged in RPC context.

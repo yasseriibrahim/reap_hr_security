@@ -173,7 +173,6 @@ class Employee(EmployeeProfileAccess, models.Model):
         if static_employee_admin(self.env) and view_type in ('form', 'list', 'kanban', 'search'):
             arch = etree.fromstring(result['arch'])
             if view_type != 'search':
-                arch.update if False else None
                 arch.attrib.update(create='0', edit='1', delete='0', duplicate='0')
             for node in arch.xpath(
                     "//page[@name='payroll_information' or @name='salary_attachment' or "

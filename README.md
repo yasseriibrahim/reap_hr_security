@@ -42,17 +42,17 @@ selection change. Use HTTPS for the web client.
 - HR Security → Employee Deletion History lists approved permanent deletions.
   HR Security → Security Audit lists enrollment, verification, employee,
   role, payroll report and payslip export events.
-- Set protected groups in Settings > Users > Access Rights on an existing internal user.
-  Choose HR Management for the REAP HR Manager or Employees > Administrator
-  for the standard HR Manager. Employee Data, Payroll Accounting and Petty Cash
-  are independent. Save and verify the change with your security password and a reason.
-  Accounting roles default to the current company. Select specific companies
-  under HR Accounting Companies to change the scope. Removing a group revokes
-  all its grants. Enable the affected companies before saving.
-  Standard HR Manager and the custom REAP HR Manager are global Odoo roles.
-  A controller cannot grant them to a user with companies outside the
-  controller's scope. Payroll Accountant and Petty Cash Accountant grants
-  are company-specific. Existing accounting rights are still required.
+- In Settings > Users > Access Rights, the six protected groups are HR Manager,
+  Employees > Administrator, Static Employee Data Admin, Department Admin,
+  Payroll Accountant and Petty Cash Accountant. A controller verifies grants
+  and revocations with their HR Security password. Changes are audited.
+  Company assignments can be saved at the same time. The controller's payroll
+  scope does not limit group assignment. Accounting access remains limited
+  to delegated companies and standard accounting permissions.
+- Department Admin and Static Employee Data Admin can edit existing employees'
+  nonfinancial details in their allowed companies. Department Admin also
+  includes the Departments menu. Neither group permits employee creation,
+  deletion, termination or salary changes.
 - Employees can create and edit their own draft expenses. Their department
   manager can review submissions and delete drafts. Self-approval is blocked.
   A missing or ineligible department manager stops submission.

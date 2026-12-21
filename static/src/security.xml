@@ -16,10 +16,6 @@
                     <label for="reap_reject">Reason for rejection</label>
                     <textarea id="reap_reject" class="form-control" required="required" t-ref="rejection"/>
                 </t>
-                <t t-if="props.operation === 'groups'">
-                    <label for="reap_group_reason">Reason for access change</label>
-                    <textarea id="reap_group_reason" class="form-control" required="required" t-ref="rejection"/>
-                </t>
                 <p class="text-danger mt-2" role="alert" t-esc="state.error"/>
                 <button type="submit" class="btn btn-primary" t-att-disabled="state.busy">
                     <t t-if="props.operation === 'enroll'">Activate Security</t>

@@ -25,8 +25,10 @@ def profile(env):
 
 def static_employee_admin(env):
     # Existing designated editors and controllers retain their original policy.
-    return (env.registry.ready and env.user.has_group(PREFIX + 'group_static_employee_data_admin')
-            and not profile(env))
+    return (env.registry.ready and (
+        env.user.has_group(PREFIX + 'group_static_employee_data_admin')
+        or env.user.has_group(PREFIX + 'group_department_admin')
+    ) and not profile(env))
 
 
 def controller(env):
