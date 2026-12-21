@@ -21,6 +21,7 @@ PROTECTED = tuple(xid for _, xid in ROLES.values())
 
 
 def memberships(env):
+    """Snapshot the group hierarchy for changes made on res.groups itself."""
     if internal(env) or not env.registry.ready:
         return None
     result = {}
@@ -74,13 +75,37 @@ class Users(models.Model):
                 user[field] = grants.filtered(
                     lambda g: g.user_id.id == user.id and g.role == role).company_id
 
+    def _protected_user_roles(self):
+        """Compare only the users being saved, including inherited access."""
+        by_id = {self.env.ref(xid).id: key for key, (_, xid) in ROLES.items()}
+        result = {}
+        for user in self.sudo().with_context(active_test=False):
+            groups = user.group_ids
+            direct = {by_id[gid] for gid in groups.ids if gid in by_id}
+            effective = {by_id[gid] for gid in groups.all_implied_ids.ids if gid in by_id}
+            result[user.id] = (direct, effective)
+        return result
+
+    def _check_user_role_changes(self, before, authorized=()):
+        allowed = set(authorized)
+        inherited = allowed | ({'standard_hr'} if 'hr' in allowed else set())
+        for uid, (direct, effective) in self._protected_user_roles().items():
+            previous, previous_effective = before.get(uid, (set(), set()))
+            unexpected = ((direct ^ previous) - allowed) | ((effective ^ previous_effective) - inherited)
+            if unexpected:
+                names = ', '.join(ROLES[key][0] for key in sorted(unexpected))
+                raise AccessError(
+                    'This change affects protected access (%s), directly or through an inherited '
+                    'group. An HR Security controller must authorize it on an existing user.' % names)
+
     @api.model_create_multi
     def create(self, vals_list):
-        before = memberships(self.env)
-        if before is not None and any(vals.get(k) for vals in vals_list for k in SCOPES.values()):
+        if internal(self.env) or not self.env.registry.ready:
+            return super().create(vals_list)
+        if any(self._selected_ids([], vals[k]) for vals in vals_list for k in SCOPES.values() if vals.get(k)):
             raise UserError('Save the user before assigning protected companies.')
         users = super().create(vals_list)
-        check_changes(self.env, before)
+        users._check_user_role_changes({})
         return users
 
     @staticmethod
@@ -170,14 +195,14 @@ class Users(models.Model):
             return super().write(vals)
         self.check_access('write')
         if len(self) != 1:
-            before = memberships(self.env)
+            before = self._protected_user_roles()
             result = super().write(vals)
-            check_changes(self.env, before)
+            self._check_user_role_changes(before)
             return result
         self.env.cr.execute('SELECT id FROM res_users WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset(['group_ids', 'company_ids'])
         changes = self._group_plan(vals)
-        before = memberships(self.env)
+        before = self._protected_user_roles()
         if changes:
             require_session(self.env)
             label = self._group_label(changes)
@@ -187,18 +212,9 @@ class Users(models.Model):
                     or proof.get('expires', 0) < time.time()):
                 raise AccessError('Verify this change on the user Access Rights tab.')
         result = super().write({k: v for k, v in vals.items() if k not in SCOPES.values()})
+        self._check_user_role_changes(before, (role for role, _, _ in changes))
         if not changes:
-            check_changes(self.env, before)
             return result
-        # Only the verified user's membership may change, including implied Standard HR.
-        direct = {ROLES[role][1] for role, _, _ in changes}
-        implied = direct | ({ROLES['standard_hr'][1]} if ROLES['hr'][1] in direct else set())
-        after = memberships(self.env)
-        for xid, (users, effective, parents) in before.items():
-            new_users, new_effective, new_parents = after[xid]
-            if (parents != new_parents or (users ^ new_users) - ({self.id} if xid in direct else set())
-                    or (effective ^ new_effective) - ({self.id} if xid in implied else set())):
-                raise AccessError('An additional protected group would change.')
         grants = self.env['reap.hr.role.grant'].sudo()
         for role, old, new in changes:
             if not new and self.env.ref(ROLES[role][1]) in self.sudo().all_group_ids:
@@ -223,6 +239,8 @@ class Groups(models.Model):
         return groups
 
     def write(self, vals):
+        if not {'user_ids', 'all_user_ids', 'implied_ids', 'implied_by_ids'} & vals.keys():
+            return super().write(vals)
         before = memberships(self.env)
         result = super().write(vals)
         check_changes(self.env, before)
