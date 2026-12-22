@@ -56,8 +56,10 @@ selection change. Use HTTPS for the web client.
 - Employees can create and edit their own draft expenses. The employee's direct
   manager receives the review activity and can approve or refuse the submission.
   This requires an active internal user with company access and Expenses Team
-  Approver or higher. Self-approval is blocked. Department managers retain their
-  existing editing and draft deletion permissions.
+  Approver or higher. Employees who manage their own department or are listed as
+  their own direct manager review their own submissions without needing team
+  access. They receive an activity and an in-app notification and must approve
+  manually. Department managers retain their editing and draft deletion permissions.
 - Payroll accounting entries and linked reversals and payments are classified
   separately. The installation hook classifies existing payslip and batch
   moves, their reversals and directly reconciled payments.
