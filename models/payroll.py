@@ -126,9 +126,13 @@ class Rules(models.Model):
                 allowed = list(set(allowed) & set(payroll_companies(env)))
             return base & (Domain(ACCOUNT[model_name], '=', False) | Domain('company_id', 'in', allowed))
         if model_name == 'hr.expense':
+            # Expenses = No takes precedence over department and accounting roles.
+            own = Domain('employee_id.user_id', '=', env.uid)
+            if not env.user.has_group('hr_expense.group_hr_expense_team_approver'):
+                return base & own
             if expense_review(env):
                 return base
-            visible = (Domain('employee_id.user_id', '=', env.uid)
+            visible = (own
                        | Domain('employee_id.department_id.manager_id.user_id', '=', env.uid)
                        | Domain('company_id', 'in', granted_companies(env, 'petty')))
             return base & visible
