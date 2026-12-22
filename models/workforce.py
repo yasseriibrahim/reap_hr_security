@@ -236,6 +236,35 @@ class PublicEmployee(EmployeeProfileAccess, models.Model):
         return result
 
 
+_user_sync = ContextVar('reap_hr_user_sync', default=None)
+_USER_SYNC_FIELDS = {
+    'name': 'name', 'email': 'work_email', 'image_1920': 'image_1920', 'tz': 'tz',
+    'work_email': 'work_email', 'phone': 'work_phone', 'work_phone': 'work_phone',
+    'mobile': 'mobile_phone', 'mobile_phone': 'mobile_phone',
+    'work_location_id': 'work_location_id',
+    **{f'{day}_location_id': f'{day}_location_id' for day in
+       ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')},
+}
+
+
+class EmployeeUserSync(models.Model):
+    _inherit = 'res.users'
+
+    def write(self, vals):
+        # Login and password stay on res.users. Only track linked profile values.
+        expected = {}
+        for source, target in _USER_SYNC_FIELDS.items():
+            if source in vals:
+                expected.setdefault(target, []).append(vals[source])
+        if not expected:
+            return super().write(vals)
+        token = _user_sync.set((self.env.cr, frozenset(self.ids), expected))
+        try:
+            return super().write(vals)
+        finally:
+            _user_sync.reset(token)
+
+
 class Employee(EmployeeProfileAccess, models.Model):
     _inherit = 'hr.employee'
 
@@ -284,8 +313,20 @@ class Employee(EmployeeProfileAccess, models.Model):
             audit(self.env, 'Employee created', '%s (#%s)' % (employee.name, employee.id), employee.company_id)
         return employees
 
+    def _is_user_profile_sync(self, vals):
+        scope = _user_sync.get()
+        # Related fields such as work_phone use related_sudo=False. The usual
+        # ORM access checks still run in super().write for those writes.
+        if not scope or not vals:
+            return False
+        cursor, user_ids, expected = scope
+        return (self.env.cr is cursor
+                and all(name in expected and value in expected[name] for name, value in vals.items())
+                and all(employee.user_id.id in user_ids for employee in self.sudo()))
+
     def write(self, vals):
-        check_employee_edit(self, vals)
+        if not self._is_user_profile_sync(vals):
+            check_employee_edit(self, vals)
         if not trusted(self.env) and (vals.get('departure_reason_id') or vals.get('departure_date')
                                       or ('active' in vals and not vals['active'])):
             raise AccessError('Use Employee End to register a departure.')
@@ -372,6 +413,11 @@ class Version(EmployeeProfileAccess, models.Model):
                 and self.env.cr is scope[0] and scope[1].issuperset(self.ids)
                 and vals and _GENERATION_FIELDS.issuperset(vals)):
             return super().write(vals)
+        # Main Work Location is delegated to the employee's current version.
+        if (_user_sync.get() and vals.keys() == {'work_location_id'}
+                and all(v.employee_id and v == v.employee_id.current_version_id for v in self.sudo())
+                and self.sudo().employee_id._is_user_profile_sync(vals)):
+            return super(Version, self.with_context(skip_rs_contract_template_sync=True)).write(vals)
         check_employee_edit(self, vals)
         if static_employee_admin(self.env):
             # Employee changes must not propagate into shared contract templates.
