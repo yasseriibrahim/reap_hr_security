@@ -53,9 +53,11 @@ selection change. Use HTTPS for the web client.
   nonfinancial details in their allowed companies. Department Admin also
   includes the Departments menu. Neither group permits employee creation,
   deletion, termination or salary changes.
-- Employees can create and edit their own draft expenses. Their department
-  manager can review submissions and delete drafts. Self-approval is blocked.
-  A missing or ineligible department manager stops submission.
+- Employees can create and edit their own draft expenses. The employee's direct
+  manager receives the review activity and can approve or refuse the submission.
+  This requires an active internal user with company access and Expenses Team
+  Approver or higher. Self-approval is blocked. Department managers retain their
+  existing editing and draft deletion permissions.
 - Payroll accounting entries and linked reversals and payments are classified
   separately. The installation hook classifies existing payslip and batch
   moves, their reversals and directly reconciled payments.

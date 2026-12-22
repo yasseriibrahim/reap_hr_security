@@ -134,6 +134,8 @@ class Rules(models.Model):
                 return base
             visible = (own
                        | Domain('employee_id.department_id.manager_id.user_id', '=', env.uid)
+                       | (Domain('employee_id.parent_id.user_id', '=', env.uid)
+                          & Domain('state', '!=', 'draft'))
                        | Domain('company_id', 'in', granted_companies(env, 'petty')))
             return base & visible
         if model_name in ('reap.hr.security.log', 'reap.hr.end.request'):
