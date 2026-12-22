@@ -37,6 +37,17 @@ class Expense(models.Model):
         manager = emp.parent_id.user_id
         return (manager - emp.user_id).with_env(self.env)
 
+    def _can_be_autovalidated(self):
+        self.ensure_one()
+        # The assigned requester must still submit and approve in separate steps.
+        if self.manager_id and self.manager_id == self.employee_id.sudo().user_id:
+            return False
+        standard_check = getattr(super(), '_can_be_autovalidated', None)
+        if standard_check:
+            return standard_check()
+        # Earlier Odoo 19 builds inline this condition in action_submit.
+        return not self.manager_id and not self.employee_id.expense_manager_id
+
     @api.depends_context('uid')
     @api.depends('employee_id', 'state', 'employee_id.department_id.manager_id')
     def _compute_is_editable(self):
