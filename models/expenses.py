@@ -27,7 +27,7 @@ class Expense(models.Model):
         self.ensure_one()
         emp = self.employee_id.sudo()
         return expense_scope(emp.user_id.id == self.env.uid, emp.department_id.manager_id.user_id.id == self.env.uid,
-                             False, self.state)
+                             False, self.state, approver=emp.expense_manager_id.id == self.env.uid)
 
     def _get_default_responsible_for_approval(self):
         self.ensure_one()
@@ -46,7 +46,7 @@ class Expense(models.Model):
         return not self.manager_id and not self.employee_id.expense_manager_id
 
     @api.depends_context('uid')
-    @api.depends('employee_id', 'state', 'employee_id.department_id.manager_id')
+    @api.depends('employee_id', 'state', 'employee_id.department_id.manager_id', 'employee_id.expense_manager_id')
     def _compute_is_editable(self):
         for expense in self:
             expense.is_editable = self.env.su or expense._scope()['edit']
@@ -137,7 +137,7 @@ class Expense(models.Model):
                 elif (not rec._scope()['edit'] or {'state', 'approval_state', 'approval_date', 'account_move_id'} & vals.keys()
                       or ('employee_id' in vals and vals['employee_id'] != rec.employee_id.id)
                       or ('manager_id' in vals and vals['manager_id'] != rec._get_default_responsible_for_approval().id)):
-                    raise AccessError('Only the owner of a draft or its department manager can edit this expense.')
+                    raise AccessError('Only the owner of a draft, its department manager or its Expense approver can edit this expense.')
             # Odoo includes manager_id on approval. Rewriting the same manager
             # would trigger its general edit check even for a read-only approver.
             if (vals.get('approval_state') in ('approved', 'refused') and 'manager_id' in vals
