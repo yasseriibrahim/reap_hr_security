@@ -31,11 +31,8 @@ class Expense(models.Model):
 
     def _get_default_responsible_for_approval(self):
         self.ensure_one()
-        emp = self.employee_id.sudo()
-        if emp and (emp == emp.parent_id or emp == emp.department_id.manager_id):
-            return emp.user_id.with_env(self.env)
-        manager = emp.parent_id.user_id
-        return (manager - emp.user_id).with_env(self.env)
+        # The employee's Expense approver (HR Settings tab) approves the expense.
+        return self.employee_id.sudo().expense_manager_id.with_env(self.env)
 
     def _can_be_autovalidated(self):
         self.ensure_one()
@@ -55,8 +52,7 @@ class Expense(models.Model):
             expense.is_editable = self.env.su or expense._scope()['edit']
 
     @api.depends_context('uid')
-    @api.depends('employee_id.user_id', 'state', 'company_id', 'employee_id.parent_id.user_id',
-                 'employee_id.department_id.manager_id')
+    @api.depends('employee_id.user_id', 'state', 'company_id', 'employee_id.expense_manager_id')
     def _compute_can_approve(self):
         for expense in self:
             expense.can_approve = expense._may_approve() and expense.state == 'submitted'
@@ -97,11 +93,11 @@ class Expense(models.Model):
                 raise AccessError('Only your own drafts can be submitted.')
             manager = rec._get_default_responsible_for_approval().sudo()
             if not manager or not manager.active or manager.share or rec.company_id not in manager.company_ids:
-                raise UserError('Assign a direct manager with an active internal user in the expense company.')
+                raise UserError('Set an Expense approver on the employee: an active internal user in the expense company.')
             if manager.id == self.env.uid:
                 self_review = True
             elif self.env.ref('hr_expense.group_hr_expense_team_approver') not in manager.all_group_ids:
-                raise UserError('The direct manager needs Expenses access of Team Approver or higher.')
+                raise UserError('The Expense approver needs Expenses access of Team Approver or higher.')
             rec.sudo().manager_id = manager.id
         result = super().action_submit()
         if self_review:
