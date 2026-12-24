@@ -125,7 +125,7 @@ class EmployeeProfileAccess:
             for node in arch.xpath(
                     "//page[@name='payroll_information' or @name='salary_attachment' or "
                     "@name='salary_adjustment' or @name='contract_content'] | "
-                    "//group[@name='loan_settings'] | //button[@name='action_reap_end'] | "
+                    "//group[@name='loan_settings'] | "
                     "//button[@name='action_open_allocation_wizard'] | "
                     "//div[contains(@invisible, 'bank_account')]"):
                 node.getparent().remove(node)
@@ -327,32 +327,11 @@ class Employee(EmployeeProfileAccess, models.Model):
     def write(self, vals):
         if not self._is_user_profile_sync(vals):
             check_employee_edit(self, vals)
-        if not trusted(self.env) and (vals.get('departure_reason_id') or vals.get('departure_date')
-                                      or ('active' in vals and not vals['active'])):
-            raise AccessError('Use Employee End to register a departure.')
         result = super().write(vals)
         for employee in self:
             audit(self.env, 'Employee changed', '%s (#%s) — %s' % (
                 employee.name, employee.id, ', '.join(sorted(vals))), employee.company_id)
         return result
-
-    def unlink(self):
-        if not trusted(self.env):
-            raise AccessError('Use Employee End → Permanent Deletion and enter a reason.')
-        return super().unlink()
-
-    def action_archive(self):
-        if trusted(self.env):
-            return super().action_archive()
-        return self.action_reap_end()
-
-    def action_reap_end(self):
-        self.ensure_one()
-        self.check_access('read')
-        require_editor(self.env)
-        return {'type': 'ir.actions.act_window', 'name': 'Employee End',
-                'res_model': 'reap.hr.end.wizard', 'view_mode': 'form', 'target': 'new',
-                'context': {'default_employee_id': self.id}}
 
     def action_toggle_primary_bank_account_trust(self):
         if self._restricted_finances():

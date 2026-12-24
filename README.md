@@ -35,10 +35,6 @@ selection change. Use HTTPS for the web client.
 
 ## Workflows
 
-- Use Employees → Employee End to request a departure or permanent deletion.
-  The requester must enter a reason. A controller verifies the decision.
-  Doha's requests schedule activities for eligible controllers. Either can
-  decide. Completed requests retain identity, reason and decision details.
 - HR Security → Employee Deletion History lists approved permanent deletions.
   HR Security → Security Audit lists enrollment, verification, employee,
   role, payroll report and payslip export events.

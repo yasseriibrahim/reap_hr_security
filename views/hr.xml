@@ -19,8 +19,6 @@
             </xpath>
             <xpath expr="//form/header" position="inside">
                 <field name="reap_show_salary" invisible="1"/>
-                <button name="action_reap_end" type="object" string="Employee End"
-                        groups="reap_hr_security.group_editor" invisible="not id"/>
             </xpath>
             <xpath expr="//page[@name='payroll_information']" position="attributes">
                 <attribute name="groups">reap_hr_security.group_controller</attribute>
