@@ -68,19 +68,6 @@ class Rules(models.Model):
             ('company_id', 'in', companies + [False]),
         ])
         allowed = {(d.company_id or d.manager_id.company_id).id for d in departments}
-        loans = self.env['hr.loan.request'].sudo()
-        employees = self.env['hr.employee'].sudo().with_context(active_test=True).search([
-            ('user_id', '=', user.id), ('company_id', 'in', companies), ('job_id', '!=', False),
-        ])
-        for employee in employees:
-            if loans._normalize_job_name(employee.job_id.name) == 'financedirector':
-                allowed.add(employee.company_id.id)
-        # Pending assignments can survive a change in job title.
-        assigned = loans.search([
-            ('company_id', 'in', companies), ('state', '=', 'finance_approval'),
-            ('finance_director_user_id', '=', user.id),
-        ])
-        allowed.update(assigned.company_id.ids)
         return sorted(allowed.intersection(companies))
 
     @api.model
