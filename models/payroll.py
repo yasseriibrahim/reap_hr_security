@@ -12,6 +12,20 @@ ACCOUNT = {'account.move': 'is_payroll_entry', 'account.move.line': 'move_id.is_
 CONTRACT = 'reap_service_19.employee_report_template'
 
 
+def payroll_entry_companies(env):
+    """Companies whose payroll journal entries the current user may access.
+
+    Payroll Accountants see their delegated companies. HR Security Controllers see
+    their controller companies without unlocking HR Security, so the entry created
+    when they validate a payslip stays readable from Accounting.
+    """
+    allowed = set(granted_companies(env, 'payroll'))
+    row = controller(env)
+    if row and env.user.has_group('reap_hr_security.group_controller'):
+        allowed |= set(row.company_ids.ids) & set(env.companies.ids)
+    return sorted(allowed)
+
+
 class Menu(models.Model):
     _inherit = 'ir.ui.menu'
 
@@ -108,10 +122,10 @@ class Rules(models.Model):
             if env.company.id not in allowed:
                 return Domain.FALSE
         if model_name in ACCOUNT:
-            allowed = granted_companies(env, 'payroll')
-            if controller(env):
-                allowed = list(set(allowed) & set(payroll_companies(env)))
-            return base & (Domain(ACCOUNT[model_name], '=', False) | Domain('company_id', 'in', allowed))
+            # Payroll entries: only Payroll Accountants (in their delegated companies)
+            # and HR Security Controllers (in their controller companies).
+            return base & (Domain(ACCOUNT[model_name], '=', False)
+                           | Domain('company_id', 'in', payroll_entry_companies(env)))
         if model_name == 'hr.expense':
             # Expenses = No takes precedence over department and accounting roles.
             own = Domain('employee_id.user_id', '=', env.uid)
@@ -142,6 +156,37 @@ class PayrollSlip(models.Model):
         for vals in values:
             vals['is_payroll_entry'] = True
         return super()._create_account_move(values)
+
+    def _reap_employee_line_values(self):
+        """Partner and analytic distribution of the payslip's employee for its journal items."""
+        employee = self.employee_id.sudo()
+        return employee.work_contact_id.id, employee.analytic_distribution or False
+
+    def _prepare_line_values(self, line, account, date, debit, credit):
+        vals_list = super()._prepare_line_values(line, account, date, debit, credit)
+        partner, analytic = self._reap_employee_line_values()
+        for vals in vals_list:
+            if partner:
+                vals['partner_id'] = partner
+            if analytic:
+                vals['analytic_distribution'] = analytic
+        return vals_list
+
+    def _get_existing_lines(self, line_ids, line, account_id, debit, credit):
+        partner, analytic = self._reap_employee_line_values()
+        if not analytic:
+            # Standard analytic matching applies; only keep each employee's lines apart.
+            return (vals for vals in super()._get_existing_lines(line_ids, line, account_id, debit, credit)
+                    if not partner or vals.get('partner_id') == partner)
+        name = line.name if line.salary_rule_id.split_move_lines else line.salary_rule_id.name
+        return (
+            vals for vals in line_ids
+            if vals['name'] == name and vals['account_id'] == account_id
+            and ((vals['debit'] > 0 and credit <= 0) or (vals['credit'] > 0 and debit <= 0))
+            and (not partner or vals.get('partner_id') == partner)
+            and vals.get('analytic_distribution') == analytic
+            and self._check_debit_credit_tags(vals, line, account_id)
+        )
 
     def export_data(self, fields_to_export):
         self.check_access('read')
