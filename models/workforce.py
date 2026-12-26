@@ -1,7 +1,7 @@
 from contextvars import ContextVar
 
 from lxml import etree
-from odoo import api, fields, models, Command, SUPERUSER_ID
+from odoo import _, api, fields, models, Command, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError
 from .policy import (PREFIX, audit, challenge, controller, internal, department_reader, payroll_companies,
                      profile, require_editor, require_session, static_employee_admin, trusted)
@@ -247,10 +247,44 @@ _USER_SYNC_FIELDS = {
 }
 
 
+def _check_controller_identity(records, vals):
+    """Protect the same identity through Users and its delegated Contacts fields."""
+    users = records._name == 'res.users'
+    keys = ({'login', 'name', 'email', 'partner_id'} if users else {'name', 'email'}) & vals.keys()
+    if not keys or not records or not records.env.registry.ready:
+        return
+    env = records.env
+    group = env.ref(PREFIX + 'group_controller')
+    # Elevate only the membership lookup. The actor remains the original user,
+    # including when Odoo syncs a contact with sudo().
+    protected = env['res.users'].sudo().with_context(active_test=False).search([
+        ('id' if users else 'partner_id', 'in', records.ids),
+        ('id', '!=', env.uid),
+        ('all_group_ids', 'in', [group.id]),
+    ])
+    for user in protected:
+        for key in keys:
+            current = user.partner_id.id if key == 'partner_id' else user[key]
+            if (vals[key] or False) != (current or False):
+                raise AccessError(_(
+                    'Only the HR Security Controller who owns this account can change '
+                    'its login, email or name.'
+                ))
+
+
+class ControllerContact(models.Model):
+    _inherit = 'res.partner'
+
+    def write(self, vals):
+        _check_controller_identity(self, vals)
+        return super().write(vals)
+
+
 class EmployeeUserSync(models.Model):
     _inherit = 'res.users'
 
     def write(self, vals):
+        _check_controller_identity(self, vals)
         # Login and password stay on res.users. Only track linked profile values.
         expected = {}
         for source, target in _USER_SYNC_FIELDS.items():

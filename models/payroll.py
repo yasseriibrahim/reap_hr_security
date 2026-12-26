@@ -93,8 +93,11 @@ class Rules(models.Model):
         env = self.env
         if mode == 'read' and model_name in ('hr.loan.request', 'hr.loan.installment'):
             owner = 'create_uid' if model_name == 'hr.loan.request' else 'loan_id.create_uid'
-            return base & (Domain(owner, '=', env.uid)
-                           | Domain('company_id', 'in', self._loan_review_companies()))
+            scope = Domain(owner, '=', env.uid) | Domain('company_id', 'in', self._loan_review_companies())
+            if env.user.has_group('hr.group_hr_manager'):
+                state = 'state' if model_name == 'hr.loan.request' else 'loan_id.state'
+                scope |= Domain(state, '=', 'exception')
+            return base & scope
         if model_name in ('hr.employee', 'hr.employee.public', 'hr.version', 'hr.department') and static_employee_admin(env):
             return base & Domain('company_id', 'in', env.companies.ids + [False])
         if model_name in ('hr.department', 'hr.employee.public', 'hr.employee', 'hr.version') and not profile(env):
