@@ -89,7 +89,6 @@
             <xpath expr="//group/field[@name='company_id']" position="after">
                 <field name="destination_company_id" string="Company" groups="base.group_multi_company"
                        readonly="state != 'draft' or source_expense_id" required="state == 'draft'"
-                       domain="[('id','in',context.get('allowed_company_ids', []))]"
                        options="{'no_create': True, 'no_open': True}"/>
                 <field name="source_expense_id" invisible="not source_expense_id"/>
                 <field name="transferred_expense_id" invisible="not transferred_expense_id"/>

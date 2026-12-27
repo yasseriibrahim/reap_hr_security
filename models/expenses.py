@@ -41,9 +41,11 @@ class Expense(models.Model):
         'gm_approve': 'set default', 'transferred': 'set default',
     })
     approval_state = fields.Selection(selection_add=STAGES)
+    company_id = fields.Many2one(domain=lambda self: [('id', 'in', self.env.user.company_ids.ids)])
     # Keep the native company aligned with the employee until the DM hands off.
     destination_company_id = fields.Many2one(
         'res.company', string='Receiving Company', tracking=True, copy=False,
+        domain=lambda self: [('id', 'in', self.env.user.company_ids.ids)],
         compute='_compute_destination_company', store=True, readonly=False, precompute=True,
     )
     source_expense_id = fields.Many2one('hr.expense', readonly=True, copy=False, ondelete='restrict')
