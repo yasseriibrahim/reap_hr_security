@@ -94,7 +94,8 @@ class Expense(models.Model):
         self.ensure_one()
         emp = self.employee_id.sudo()
         return expense_scope(emp.user_id.id == self.env.uid, emp.department_id.manager_id.user_id.id == self.env.uid,
-                             False, self.state, approver=emp.expense_manager_id.id == self.env.uid)
+                             False, self.state, approver=emp.expense_manager_id.id == self.env.uid,
+                             creator=not self._origin or self._origin.create_uid.id == self.env.uid)
 
     def _get_default_responsible_for_approval(self):
         self.ensure_one()
@@ -113,10 +114,10 @@ class Expense(models.Model):
         return not self.manager_id and not self.employee_id.expense_manager_id
 
     @api.depends_context('uid')
-    @api.depends('employee_id', 'state', 'employee_id.department_id.manager_id', 'employee_id.expense_manager_id')
+    @api.depends('create_uid', 'state')
     def _compute_is_editable(self):
         for expense in self:
-            expense.is_editable = expense.state != 'transferred' and (self.env.su or expense._scope()['edit'])
+            expense.is_editable = expense._scope()['edit']
 
     @api.depends_context('uid')
     @api.depends('employee_id.user_id', 'state', 'company_id', 'employee_id.expense_manager_id')
@@ -307,8 +308,8 @@ class Expense(models.Model):
         return super()._check_can_create_move()
 
     def attach_document(self, **kwargs):
-        if any(r.transferred_expense_id for r in self):
-            raise UserError(_('The original expense is read-only after transfer.'))
+        if any(not r._scope()['edit'] for r in self):
+            raise AccessError(_('Only the creator can attach receipts to a draft expense.'))
         return super().attach_document(**kwargs)
 
     def write(self, vals):
@@ -336,14 +337,13 @@ class Expense(models.Model):
                             or rec.manager_id != rec._get_default_responsible_for_approval()
                             or set(vals) != {'approval_state'}):
                         raise AccessError('Use Submit to route the expense to the responsible approver.')
-                elif set(vals) <= {'account_move_id', 'accounting_date', 'journal_id'}:
+                elif set(vals) == {'account_move_id'}:
                     if not self.env.user.has_group('account.group_account_invoice'):
-                        if 'account_move_id' in vals or not rec._scope()['edit']:
-                            raise AccessError('Accounting access required.')
+                        raise AccessError('Accounting access required.')
                 elif (not rec._scope()['edit'] or {'state', 'approval_state', 'approval_date', 'account_move_id'} & vals.keys()
                       or ('employee_id' in vals and vals['employee_id'] != rec.employee_id.id)
                       or ('manager_id' in vals and vals['manager_id'] != rec._get_default_responsible_for_approval().id)):
-                    raise AccessError('Only the owner of a draft, its department manager or its Expense approver can edit this expense.')
+                    raise AccessError(_('Only the expense creator can edit this record, and only while it is in Draft.'))
         return super().write(vals)
 
     def unlink(self):

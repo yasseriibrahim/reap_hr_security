@@ -88,7 +88,7 @@
             </xpath>
             <xpath expr="//group/field[@name='company_id']" position="after">
                 <field name="destination_company_id" string="Company" groups="base.group_multi_company"
-                       readonly="state != 'draft' or source_expense_id" required="state == 'draft'"
+                       readonly="not is_editable or source_expense_id" required="state == 'draft'"
                        options="{'no_create': True, 'no_open': True}"/>
                 <field name="source_expense_id" invisible="not source_expense_id"/>
                 <field name="transferred_expense_id" invisible="not transferred_expense_id"/>
@@ -98,6 +98,9 @@
                 <attribute name="readonly">1</attribute>
             </field>
             <field name="vendor_id" position="attributes">
+                <attribute name="readonly">not is_editable</attribute>
+            </field>
+            <field name="payment_mode" position="attributes">
                 <attribute name="readonly">not is_editable</attribute>
             </field>
             <xpath expr="(//button[@name='action_approve'])[1]" position="attributes">
@@ -113,13 +116,16 @@
                 <attribute name="statusbar_visible">draft,submitted,gm_approve,approved,posted,paid</attribute>
             </xpath>
             <xpath expr="//button[hasclass('o_expense_split_manager')]" position="attributes">
-                <attribute name="invisible" add="state in ('gm_approve', 'transferred')" separator=" or "/>
+                <attribute name="invisible" add="not is_editable" separator=" or "/>
+            </xpath>
+            <xpath expr="//button[hasclass('o_expense_split_user')]" position="attributes">
+                <attribute name="invisible" add="not is_editable" separator=" or "/>
             </xpath>
             <xpath expr="//widget[@name='attach_document']" position="attributes">
-                <attribute name="invisible" add="state == 'transferred'" separator=" or "/>
+                <attribute name="invisible" add="not is_editable" separator=" or "/>
             </xpath>
             <xpath expr="(//widget[@name='attach_document'])[2]" position="attributes">
-                <attribute name="invisible" add="state == 'transferred'" separator=" or "/>
+                <attribute name="invisible" add="not is_editable" separator=" or "/>
             </xpath>
             <xpath expr="(//button[@name='action_submit'])[1]" position="attributes">
                 <attribute name="invisible" add="not reap_can_submit" separator=" or "/>

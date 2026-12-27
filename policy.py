@@ -45,12 +45,10 @@ def company_access(assigned, enabled):
     return sorted(set(assigned).intersection(enabled))
 
 
-def expense_scope(owner, manager, reviewer, state, approver=False):
-    # approver: the employee's Expense approver (expense_manager_id) reads all and edits submitted expenses.
+def expense_scope(owner, manager, reviewer, state, approver=False, *, creator=False):
     return {
         'read': owner or manager or reviewer or approver,
-        'edit': ((owner and state == 'draft') or (manager and state in ('draft', 'submitted'))
-                 or (approver and state == 'submitted')),
+        'edit': creator and state == 'draft',
         'approve': manager and not owner and state == 'submitted',
         'delete': manager and state == 'draft',
     }
