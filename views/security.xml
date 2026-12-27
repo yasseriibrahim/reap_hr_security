@@ -63,6 +63,8 @@
         <field name="inherit_id" ref="base.view_users_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='access_rights']" position="inside">
+                <field name="x_gm_group_id" invisible="1" groups="base.group_system"/>
+                <field name="x_gm_company_id" invisible="1" groups="base.group_system"/>
                 <group string="HR Accounting Companies" groups="reap_hr_security.group_controller"
                        invisible="share or not id">
                     <field name="reap_payroll_company_ids" widget="many2many_tags"

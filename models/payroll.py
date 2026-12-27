@@ -4,7 +4,7 @@ from odoo.exceptions import AccessError
 from .policy import (audit, controller, internal, department_reader, managed_departments, payroll_companies, profile,
                      require_session, static_employee_admin)
 from .roles import granted_companies
-from .expenses import expense_review
+from .expenses import GM_GROUP, expense_review
 
 PAYROLL = ('hr.payslip', 'hr.payroll.', 'hr.salary.', 'hr.rule.parameter')
 ACCOUNT = {'account.move': 'is_payroll_entry', 'account.move.line': 'move_id.is_payroll_entry',
@@ -130,8 +130,15 @@ class Rules(models.Model):
             return base & (Domain(ACCOUNT[model_name], '=', False)
                            | Domain('company_id', 'in', payroll_entry_companies(env)))
         if model_name == 'hr.expense':
-            # Expenses = No takes precedence over department and accounting roles.
             own = Domain('employee_id.user_id', '=', env.uid)
+            review = (Domain('employee_id.expense_manager_id', '=', env.uid)
+                      & Domain('state', '=', 'submitted'))
+            review |= Domain('dm_approved_by', '=', env.uid)
+            review |= Domain('manager_id', '=', env.uid) & Domain('state', '=', 'refused')
+            if env.user.has_group(GM_GROUP):
+                review |= (Domain('company_id', '=', env.user.sudo().x_gm_company_id.id)
+                           & (Domain('state', '=', 'gm_approve') | Domain('manager_id', '=', env.uid)))
+            own |= review
             if not env.user.has_group('hr_expense.group_hr_expense_team_approver'):
                 return base & own
             if expense_review(env):

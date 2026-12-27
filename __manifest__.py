@@ -14,6 +14,8 @@
         'reap_hr_security/static/src/security.xml',
         'reap_hr_security/static/src/security.js',
         'reap_hr_security/static/src/expense_list.js',
+        'reap_hr_security/static/src/gm_company.js',
+        'reap_hr_security/static/src/gm_company.xml',
     ]},
     'post_init_hook': 'setup_security',
     'installable': True,

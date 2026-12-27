@@ -38,6 +38,32 @@
             </xpath>
         </field>
     </record>
+    <record id="hr_expense.hr_expense_actions_to_process" model="ir.actions.act_window">
+        <field name="context">{'searchpanel_default_state': ['submitted', 'gm_approve']}</field>
+    </record>
+    <record id="hr_expense.hr_expense_actions_all" model="ir.actions.act_window">
+        <field name="context">{'searchpanel_default_state': ['draft', 'submitted', 'gm_approve', 'approved', 'posted', 'in_payment', 'paid']}</field>
+    </record>
+    <record id="view_expense_duplicate_review" model="ir.ui.view">
+        <field name="name">hr.expense.duplicate.review</field>
+        <field name="model">hr.expense.approve.duplicate</field>
+        <field name="inherit_id" ref="hr_expense.hr_expense_approve_duplicate_view_form"/>
+        <field name="arch" type="xml">
+            <field name="expense_ids" position="before">
+                <field name="review_ids" invisible="1" force_save="1"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_expense_search_gm" model="ir.ui.view">
+        <field name="name">hr.expense.search.gm</field>
+        <field name="model">hr.expense</field>
+        <field name="inherit_id" ref="hr_expense.hr_expense_view_search"/>
+        <field name="arch" type="xml">
+            <filter name="submitted" position="attributes">
+                <attribute name="domain">[('state', 'in', ['submitted', 'gm_approve'])]</attribute>
+            </filter>
+        </field>
+    </record>
     <record id="view_expense_list_security" model="ir.ui.view">
         <field name="name">hr.expense.list.department.security</field>
         <field name="model">hr.expense</field>
@@ -57,6 +83,45 @@
             <xpath expr="//form/header" position="inside">
                 <field name="reap_can_submit" invisible="1"/>
             </xpath>
+            <xpath expr="//group/field[@name='company_id']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//group/field[@name='company_id']" position="after">
+                <field name="destination_company_id" string="Company" groups="base.group_multi_company"
+                       readonly="state != 'draft' or source_expense_id" required="state == 'draft'"
+                       domain="[('id','in',context.get('allowed_company_ids', []))]"
+                       options="{'no_create': True, 'no_open': True}"/>
+                <field name="source_expense_id" invisible="not source_expense_id"/>
+                <field name="transferred_expense_id" invisible="not transferred_expense_id"/>
+                <field name="dm_approved_by" invisible="not dm_approved_by"/>
+            </xpath>
+            <field name="manager_id" position="attributes">
+                <attribute name="readonly">1</attribute>
+            </field>
+            <field name="vendor_id" position="attributes">
+                <attribute name="readonly">not is_editable</attribute>
+            </field>
+            <xpath expr="(//button[@name='action_approve'])[1]" position="attributes">
+                <attribute name="invisible">nb_attachment == 0 or not can_approve</attribute>
+            </xpath>
+            <xpath expr="(//button[@name='action_approve'])[2]" position="attributes">
+                <attribute name="invisible">nb_attachment &gt;= 1 or not can_approve</attribute>
+            </xpath>
+            <xpath expr="(//header/field[@name='state'])[1]" position="attributes">
+                <attribute name="statusbar_visible">draft,submitted,gm_approve,approved,posted,paid</attribute>
+            </xpath>
+            <xpath expr="(//header/field[@name='state'])[2]" position="attributes">
+                <attribute name="statusbar_visible">draft,submitted,gm_approve,approved,posted,paid</attribute>
+            </xpath>
+            <xpath expr="//button[hasclass('o_expense_split_manager')]" position="attributes">
+                <attribute name="invisible" add="state in ('gm_approve', 'transferred')" separator=" or "/>
+            </xpath>
+            <xpath expr="//widget[@name='attach_document']" position="attributes">
+                <attribute name="invisible" add="state == 'transferred'" separator=" or "/>
+            </xpath>
+            <xpath expr="(//widget[@name='attach_document'])[2]" position="attributes">
+                <attribute name="invisible" add="state == 'transferred'" separator=" or "/>
+            </xpath>
             <xpath expr="(//button[@name='action_submit'])[1]" position="attributes">
                 <attribute name="invisible" add="not reap_can_submit" separator=" or "/>
             </xpath>
@@ -65,7 +130,7 @@
             </xpath>
             <xpath expr="//button[@name='action_refuse']" position="attributes">
                 <attribute name="groups">base.group_user</attribute>
-                <attribute name="invisible">not can_approve or state != 'submitted'</attribute>
+                <attribute name="invisible">not can_approve</attribute>
             </xpath>
         </field>
     </record>

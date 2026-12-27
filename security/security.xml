@@ -76,11 +76,19 @@
         <field name="name">Petty Cash Accountant (Expenses)</field>
         <field name="privilege_id" ref="privilege_petty_cash"/>
     </record>
+    <record id="rule_expense_gm" model="ir.rule">
+        <field name="name">GM expense review</field>
+        <field name="model_id" ref="hr_expense.model_hr_expense"/>
+        <field name="groups" eval="[Command.link(ref('reap_service_19.group_gm_general_manager'))]"/>
+        <field name="domain_force">[('state', '=', 'gm_approve')]</field>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
     <record id="rule_expense_department" model="ir.rule">
         <field name="name">Expenses of department employees and designated reviewers</field>
         <field name="model_id" ref="hr_expense.model_hr_expense"/>
         <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
-        <field name="domain_force">['|', ('employee_id.department_id.manager_id.user_id', '=', user.id), ('manager_id', '=', user.id)]</field>
+        <field name="domain_force">['|', '|', ('dm_approved_by', '=', user.id), ('employee_id.department_id.manager_id.user_id', '=', user.id), ('manager_id', '=', user.id)]</field>
     </record>
     <record id="rule_expense_reviewers" model="ir.rule">
         <field name="name">HR and accounting expense review</field>

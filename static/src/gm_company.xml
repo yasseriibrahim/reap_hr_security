@@ -1,0 +1,12 @@
+<templates xml:space="preserve">
+    <t t-inherit="web.ResUserGroupIdsPrivilegeField" t-inherit-mode="extension">
+        <xpath expr="//div[SelectionField]" position="after">
+            <div t-if="gmUser" class="mt-2 w-100">
+                <span class="o_form_label">GM Company</span>
+                <Many2OneField record="gmUser" name="'x_gm_company_id'" readonly="props.readonly"
+                    domain="[['id', 'in', gmUser.data.company_ids.currentIds]]"
+                    canCreate="false" canQuickCreate="false" canCreateEdit="false" canOpen="false"/>
+            </div>
+        </xpath>
+    </t>
+</templates>
