@@ -527,6 +527,28 @@ class EndRequest(models.Model):
     state = fields.Selection([('pending', 'Pending Approval'), ('approved', 'Approved'),
                               ('rejected', 'Rejected')], default='pending', tracking=True)
 
+    def _existing_departure_reason(self):
+        self.ensure_one()
+        # Existing reasons can have an Arabic translation appended to the English label.
+        labels = {
+            'termination': ('termination', 'dismissal', 'fired'),
+            'expiry': ('contract expiry', 'contract expiration'),
+            'resignation': ('resignation', 'resigned'),
+            'death': ('death',),
+        }[self.reason]
+        reasons = self.env['hr.departure.reason'].with_context(lang='en_US').search([
+            ('country_id', 'in', [False, self.company_id.country_id.id]),
+        ])
+        for label in labels:
+            matches = reasons.filtered(lambda r: r.name.strip().casefold() == label
+                                       or r.name.strip().casefold().startswith(label + ' '))
+            if matches:
+                matches = matches.filtered('country_id') or matches
+                if len(matches) == 1:
+                    return matches
+                break
+        raise UserError('Configure one matching Departure Reason for %s.' % dict(REASONS)[self.reason])
+
     def _label(self):
         return '%s — %s (#%s), %s' % (dict(REASONS)[self.reason], self.employee_name,
                                        self.employee_ref, self.end_date)
@@ -564,7 +586,7 @@ class EndRequest(models.Model):
             else:
                 if not emp.active:
                     raise UserError('The employee is already archived.')
-                reason = self.env.ref(PREFIX + 'departure_' + self.reason)
+                reason = self._existing_departure_reason()
                 self.env['hr.departure.wizard'].with_context(employee_termination=True).create({
                     'employee_ids': [Command.set(emp.ids)], 'departure_date': self.end_date,
                     'departure_reason_id': reason.id, 'departure_description': self.detail,
