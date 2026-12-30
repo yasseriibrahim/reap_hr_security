@@ -2,7 +2,7 @@ from odoo import api, fields, models
 from odoo.fields import Domain
 from odoo.exceptions import AccessError
 from .policy import (audit, controller, internal, department_reader, managed_departments, payroll_companies, profile,
-                     require_session, static_employee_admin)
+                     payroll_controller, require_session, static_employee_admin)
 from .roles import granted_companies
 from .expenses import GM_GROUP, expense_review
 
@@ -32,7 +32,7 @@ class Menu(models.Model):
     @api.model
     def _visible_menu_ids(self, debug=False):
         visible = super()._visible_menu_ids(debug)
-        if not self.env.registry.ready or controller(self.env):
+        if not self.env.registry.ready or payroll_controller(self.env):
             return visible
         roots = self.env.ref('hr_work_entry_enterprise.menu_hr_payroll_root', raise_if_not_found=False) or self.browse()
         menus = self.sudo().with_context(ir_ui_menu_full_list=True)

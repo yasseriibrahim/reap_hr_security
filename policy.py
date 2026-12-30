@@ -10,8 +10,10 @@ LOCK_SECONDS = 900
 FULL_SCOPE = ('Reap Solutions', 'Reap Services')
 ALL_COMPANIES = '*'
 AHMED_LOGIN = 'ahmedsaad@diwan.com'
+KHALIL_LOGIN = 'd.khalil@reapholding.com'
+PAYROLL_CONTROLLERS = frozenset({KHALIL_LOGIN, AHMED_LOGIN})
 CONTROLLERS = {
-    'd.khalil@reapholding.com': FULL_SCOPE,
+    KHALIL_LOGIN: FULL_SCOPE,
     AHMED_LOGIN: ALL_COMPANIES,
     'omar.kamally@reapholding.com': ('Reap Solutions',),
 }

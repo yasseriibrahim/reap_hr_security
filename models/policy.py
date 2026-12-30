@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.http import request
 
 from ..policy import (ALL_COMPANIES, CONTROLLERS, EDITOR, LOCK_SECONDS, MAX_FAILURES, company_access,
-                      encode, matches, session_valid)
+                      encode, matches, session_valid, PAYROLL_CONTROLLERS)
 
 PREFIX = 'reap_hr_security.'
 INTERNAL = object()
@@ -73,11 +73,20 @@ def require_session(env):
         raise AccessError('Unlock HR Security to continue.')
 
 
-def payroll_companies(env):
+def controller_companies(env):
     row = controller(env)
     if not row or not unlocked(env):
         return []
     return company_access(row.company_ids.ids, env.companies.ids)
+
+
+def payroll_controller(env):
+    row = controller(env)
+    return bool(row and row.user_id.login.strip().casefold() in PAYROLL_CONTROLLERS)
+
+
+def payroll_companies(env):
+    return controller_companies(env) if payroll_controller(env) else []
 
 
 def require_editor(env):

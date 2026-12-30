@@ -7,6 +7,7 @@ from odoo.addons.web.controllers.dataset import DataSet
 from odoo.addons.reap_service_19.controllers.employee_contract_word import EmployeeContractWord
 from .models.policy import INTERNAL, audit, controller, unlocked, department_reader, static_employee_admin
 from .models.payroll import PAYROLL
+from .models.policy import payroll_controller
 
 
 class EmployeeContractAccess(EmployeeContractWord):
@@ -34,6 +35,8 @@ def check_request(model, kwargs):
     if model.startswith(PAYROLL + ('reap.hr.',)) or model in (
             'hr.employee', 'hr.employee.public', 'hr.version', 'hr.department', 'hr.expense', 'hr.departure.wizard'):
         env = request.env(context=dict(request.env.context, **(kwargs.get('context') or {})))
+        if model.startswith(PAYROLL) and controller(env) and not payroll_controller(env):
+            raise AccessError('Payroll access denied.')
         if controller(env) and not unlocked(env):
             raise AccessError('REAP_HR_UNLOCK_REQUIRED')
 

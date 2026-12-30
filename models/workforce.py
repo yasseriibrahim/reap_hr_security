@@ -4,7 +4,7 @@ from lxml import etree
 from odoo import _, api, fields, models, Command, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError
 from .policy import (PREFIX, audit, challenge, controller, internal, department_reader, payroll_companies,
-                     profile, require_editor, require_session, static_employee_admin, trusted)
+                     controller_companies, profile, require_editor, require_session, static_employee_admin, trusted)
 
 SENSITIVE = {'wage', 'hourly_wage', 'contract_wage', 'monthly_wage', 'salary_attachment_ids',
              'salary_attachment_count', 'payslip_count', 'payslip_ids', 'payroll_properties',
@@ -373,8 +373,10 @@ class Employee(EmployeeProfileAccess, models.Model):
         return super().action_toggle_primary_bank_account_trust()
 
     def action_open_payslips(self):
-        if self._restricted_finances():
-            raise AccessError('Employee payslips are restricted.')
+        if not self.env.su:
+            allowed = payroll_companies(self.env)
+            if not allowed or set(self.company_id.ids) - set(allowed):
+                raise AccessError('Employee payslips are restricted.')
         return super().action_open_payslips()
 
     def action_view_employee_loans(self):
@@ -384,8 +386,8 @@ class Employee(EmployeeProfileAccess, models.Model):
 
     def action_reap_print(self, kind):
         self.check_access('read')
-        if not controller(self.env) or set(self.company_id.ids) - set(payroll_companies(self.env)):
-            raise AccessError('Contract printing is restricted to authorized payroll companies.')
+        if not controller(self.env) or set(self.company_id.ids) - set(controller_companies(self.env)):
+            raise AccessError('Contract printing is restricted to authorized controller companies.')
         return challenge(kind, self.ids, 'Print %s — %s' % (kind.upper(), ', '.join(self.mapped('name'))))
 
     def action_print_contract_word(self):

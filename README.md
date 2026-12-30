@@ -13,11 +13,12 @@ with a fixed scope must already have the named companies in Allowed Companies.
 | --- | --- | --- |
 | d.khalil@reapholding.com | Controller | Reap Solutions and Reap Services |
 | ahmedsaad@diwan.com | Controller | All active companies |
-| Omar.kamally@reapholding.com | Controller | Reap Solutions |
+| Omar.kamally@reapholding.com | Controller (Reap Solutions) | None |
 | Doha.salah@reapsolutions.com | Editor | None |
 
 Review these mappings in policy.py before installation. Subsequent checks use
-the stored user and company IDs. The module leaves existing Odoo login
+the stored user and company IDs. Payroll also requires a login listed in
+PAYROLL_CONTROLLERS. The module leaves existing Odoo login
 passwords unchanged.
 
 Upgrading to 19.0.1.2.0 adds all active companies to Ahmed's allowed companies
