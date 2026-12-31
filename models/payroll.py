@@ -2,7 +2,7 @@ from odoo import api, fields, models
 from odoo.fields import Domain
 from odoo.exceptions import AccessError
 from .policy import (audit, controller, internal, department_reader, managed_departments, payroll_companies, profile,
-                     payroll_controller, require_session, static_employee_admin)
+                     controller_scope, payroll_controller, require_session, static_employee_admin)
 from .roles import granted_companies
 from .expenses import GM_GROUP, expense_review
 
@@ -22,7 +22,7 @@ def payroll_entry_companies(env):
     allowed = set(granted_companies(env, 'payroll'))
     row = controller(env)
     if row and env.user.has_group('reap_hr_security.group_controller'):
-        allowed |= set(row.company_ids.ids) & set(env.companies.ids)
+        allowed.update(controller_scope(env, row))
     return sorted(allowed)
 
 

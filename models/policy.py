@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.http import request
 
 from ..policy import (ALL_COMPANIES, CONTROLLERS, EDITOR, LOCK_SECONDS, MAX_FAILURES, company_access,
-                      encode, matches, session_valid, PAYROLL_CONTROLLERS)
+                      encode, matches, session_valid, PAYROLL_CONTROLLERS, USER_COMPANIES)
 
 PREFIX = 'reap_hr_security.'
 INTERNAL = object()
@@ -73,11 +73,19 @@ def require_session(env):
         raise AccessError('Unlock HR Security to continue.')
 
 
+def controller_scope(env, row):
+    user = row.user_id
+    assigned = user.company_ids
+    if CONTROLLERS.get(user.login.strip().casefold()) != USER_COMPANIES:
+        assigned = assigned & row.company_ids
+    return company_access(assigned.ids, env.companies.ids)
+
+
 def controller_companies(env):
     row = controller(env)
     if not row or not unlocked(env):
         return []
-    return company_access(row.company_ids.ids, env.companies.ids)
+    return controller_scope(env, row)
 
 
 def payroll_controller(env):
@@ -210,7 +218,7 @@ def bind_accounts(env, accounts):
         if len(user) != 1:
             raise UserError('Expected exactly one active internal account for %s.' % login)
         scope = companies.browse()
-        for name in (() if names == ALL_COMPANIES else names):
+        for name in (() if names in (ALL_COMPANIES, USER_COMPANIES) else names):
             company = companies.search([('name', '=ilike', name)])
             if len(company) != 1 or company not in user.company_ids:
                 raise UserError('Check the company name and allowed companies for %s / %s.' % (login, name))

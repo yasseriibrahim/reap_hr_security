@@ -9,11 +9,24 @@ LOCK_SECONDS = 900
 
 FULL_SCOPE = ('Reap Solutions', 'Reap Services')
 ALL_COMPANIES = '*'
+USER_COMPANIES = 'user.company_ids'
 AHMED_LOGIN = 'ahmedsaad@diwan.com'
 KHALIL_LOGIN = 'd.khalil@reapholding.com'
-PAYROLL_CONTROLLERS = frozenset({KHALIL_LOGIN, AHMED_LOGIN})
+ADDITIONAL_CONTROLLERS = (
+    'aelokr@reapholding.com',
+    'mnaggar@reapholding.com',
+    'haitham.fouad@reapsolutions.com',
+    'm.alamir@reapsolutions.com',
+)
+NEW_CONTROLLERS = (
+    'ahmed.abdelsalam@reapsolutions.com',
+    'mohamed.karam@reapservices.com',
+)
+USER_SCOPED_CONTROLLERS = ADDITIONAL_CONTROLLERS + NEW_CONTROLLERS
+PAYROLL_CONTROLLERS = frozenset({KHALIL_LOGIN, AHMED_LOGIN, *USER_SCOPED_CONTROLLERS})
 CONTROLLERS = {
     KHALIL_LOGIN: FULL_SCOPE,
+    **dict.fromkeys(USER_SCOPED_CONTROLLERS, USER_COMPANIES),
     AHMED_LOGIN: ALL_COMPANIES,
     'omar.kamally@reapholding.com': ('Reap Solutions',),
 }
