@@ -135,8 +135,11 @@ class Rules(models.Model):
                       & Domain('state', '=', 'submitted'))
             review |= Domain('dm_approved_by', '=', env.uid)
             review |= Domain('manager_id', '=', env.uid) & Domain('state', '=', 'refused')
+            review |= (Domain('state', '=', 'gm_approve')
+                       & Domain('assigned_second_approver_id', '=', env.uid))
             if env.user.has_group(GM_GROUP):
                 review |= (Domain('company_id', '=', env.user.sudo().x_gm_company_id.id)
+                           & Domain('assigned_second_approver_id', '=', False)
                            & (Domain('state', '=', 'gm_approve') | Domain('manager_id', '=', env.uid)))
             own |= review
             if not env.user.has_group('hr_expense.group_hr_expense_team_approver'):

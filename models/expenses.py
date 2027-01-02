@@ -51,6 +51,10 @@ class Expense(models.Model):
     source_expense_id = fields.Many2one('hr.expense', readonly=True, copy=False, ondelete='restrict')
     transferred_expense_id = fields.Many2one('hr.expense', readonly=True, copy=False, ondelete='restrict')
     dm_approved_by = fields.Many2one('res.users', readonly=True, copy=False, tracking=True)
+    # Capture the original employee's override before any company transfer.
+    assigned_second_approver_id = fields.Many2one(
+        'res.users', readonly=True, copy=False, ondelete='restrict',
+    )
     _unique_transfer = models.Constraint('UNIQUE(source_expense_id)', 'This expense was already transferred.')
 
     @api.depends('company_id')
@@ -120,7 +124,8 @@ class Expense(models.Model):
             expense.is_editable = expense._scope()['edit']
 
     @api.depends_context('uid')
-    @api.depends('employee_id.user_id', 'state', 'company_id', 'employee_id.expense_manager_id')
+    @api.depends('employee_id.user_id', 'state', 'company_id', 'employee_id.expense_manager_id',
+                 'assigned_second_approver_id')
     def _compute_can_approve(self):
         for expense in self:
             expense.can_approve = expense._may_approve()
@@ -129,6 +134,8 @@ class Expense(models.Model):
         if self.company_id not in self.env.companies:
             return False
         if self.state == 'gm_approve':
+            if self.assigned_second_approver_id:
+                return self.assigned_second_approver_id.id == self.env.uid
             return (self.env.user.has_group(GM_GROUP)
                     and self.env.user.sudo().x_gm_company_id == self.company_id)
         return (self.state == 'submitted'
@@ -166,7 +173,8 @@ class Expense(models.Model):
                     raise AccessError('Create a draft expense first.')
         records = super().create(vals_list)
         if not self.env.su and any(rec.state != 'draft' or rec.source_expense_id or rec.transferred_expense_id
-                                  or rec.dm_approved_by or rec.employee_id.sudo().user_id.id != self.env.uid
+                                  or rec.dm_approved_by or rec.assigned_second_approver_id
+                                  or rec.employee_id.sudo().user_id.id != self.env.uid
                                   for rec in records):
             raise AccessError('Create expenses only for your own employee.')
         return records
@@ -267,8 +275,12 @@ class Expense(models.Model):
                 approved.update_activities_and_mails()
                 continue
             company = rec.destination_company_id or rec.company_id
-            gms = rec._company_gms()
-            if not gms:
+            second = rec.employee_id.sudo().second_approver_id
+            if second and (not second.active or second.share or company not in second.company_ids):
+                raise UserError(_('The Expenses Second Approver must be an active internal user with access to %s.',
+                                  company.display_name))
+            reviewers = second or rec._company_gms()
+            if not reviewers:
                 raise UserError(_('Assign an active GM General Manager with GM Company set to %s.',
                                   company.display_name))
             rec.sudo().activity_feedback(['hr_expense.mail_act_expense_approval'], feedback=_('DM approved.'))
@@ -276,12 +288,13 @@ class Expense(models.Model):
             if company != rec.employee_id.sudo().company_id:
                 target = rec._transfer_to_company(company)
             target.write({'approval_state': 'gm_approve', 'dm_approved_by': self.env.uid,
-                          'manager_id': gms[0].id})
-            for gm in gms:
-                target.activity_schedule('hr_expense.mail_act_expense_approval', user_id=gm.id,
+                          'assigned_second_approver_id': second.id,
+                          'manager_id': reviewers[0].id})
+            for reviewer in reviewers:
+                target.activity_schedule('hr_expense.mail_act_expense_approval', user_id=reviewer.id,
                                          summary=_('GM approval required for %s', target.name))
             target.message_post(body=_('DM approved. Waiting for GM approval in %s.', company.display_name),
-                                partner_ids=gms.partner_id.ids)
+                                partner_ids=reviewers.partner_id.ids)
 
     def _do_refuse(self, reason):
         self._lock_review()
@@ -300,7 +313,7 @@ class Expense(models.Model):
         if any(r.transferred_expense_id or r.state == 'gm_approve' for r in self):
             raise UserError(_('A transferred original or pending GM review cannot be reset.'))
         super()._do_reset_approval()
-        self.sudo().write({'dm_approved_by': False})
+        self.sudo().write({'dm_approved_by': False, 'assigned_second_approver_id': False})
 
     def _check_can_create_move(self):
         if any(rec.transferred_expense_id for rec in self):
@@ -320,7 +333,8 @@ class Expense(models.Model):
                 vals['destination_company_id'] = vals.pop('company_id')
             if 'destination_company_id' in vals and not vals['destination_company_id']:
                 raise ValidationError(_('Select a receiving company.'))
-            if {'source_expense_id', 'transferred_expense_id', 'dm_approved_by'} & vals.keys():
+            if {'source_expense_id', 'transferred_expense_id', 'dm_approved_by',
+                    'assigned_second_approver_id'} & vals.keys():
                 raise AccessError(_('Use DM approval to transfer expenses.'))
             for rec in self:
                 if rec.transferred_expense_id:
